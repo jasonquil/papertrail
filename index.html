@@ -3891,7 +3891,7 @@ V.quotes = () => {
 // Blanks are {fields} (first name, company…) and anything typed in [brackets]: [DATE], [amount], [185]. Each gets a box; the email itself can be edited too.
 const QE_AUTO = ['greeting', 'my_name', 'my_first_name'];
 const QE_TOK = /%?\{(\w+)\}|\[([^\[\]<>{}\n]{1,40}?)\]/g;
-const qeTpl = () => ui.qe && ui.qe.tid ? templates().find(t => t.id === ui.qe.tid) : null;
+const qeTpl = () => ui.qe && ui.qe.tid ? qeTemplates().find(t => t.id === ui.qe.tid) : null;
 const qeLabel = k => ((MERGE_FIELDS.find(f => f[0] === k) || [k, k.replace(/_/g, ' ')])[1]).replace(/^Contact /, '').replace(/^./, c => c.toUpperCase());
 const qeCap = l => l === l.toUpperCase() && /[A-Z]/.test(l) ? l.charAt(0) + l.slice(1).toLowerCase() : l.charAt(0).toUpperCase() + l.slice(1);
 const qeIsDate = l => /\bdate\b|\bday\b/i.test(l);
@@ -3923,9 +3923,9 @@ function qeBuild(t){
   const body = t.html ? wrap(String(t.body || ''), true) : wrap(esc(String(t.body || '')), true).replace(/\n/g, '<br>');
   return {subj, body: body.replace(/(Good (?:morning|afternoon|evening)) <span class="qe-b miss" data-b="f:first_name">\[first name\]<\/span>,/, '$1 <span class="qe-b miss" data-b="f:first_name">[first name]</span>,')};
 }
-function qeStart(tid){ const t = templates().find(x => x.id === tid); if (!t) return; const b = qeBuild(t);
+function qeStart(tid){ const t = qeTemplates().find(x => x.id === tid); if (!t) return; const b = qeBuild(t);
   ui.qe.tid = tid; ui.qe.vals = Object.fromEntries(qeBlanks(t).filter(x => x.def).map(x => [x.key, x.def])); ui.qe.subj = b.subj; ui.qe.body = b.body; ui.qe.edited = false; }
-function qeList(){ const q = norm((ui.qe && ui.qe.q) || ''); const list = templates().filter(t => !q || norm([t.name, t.subject, t.body].join(' ')).includes(q));
+function qeList(){ const q = norm((ui.qe && ui.qe.q) || ''); const list = qeTemplates().filter(t => !q || norm([t.name, t.subject, t.body].join(' ')).includes(q));
   return list.length ? list.map(t => `<button type="button" class="qe-t${ui.qe && ui.qe.tid === t.id ? ' on' : ''}" data-act="qePick" data-id="${esc(t.id)}"><b>${esc(t.name || t.subject || 'Template')}</b><small>${esc(String(t.subject || '').replace(/%?\{(\w+)\}/g, (m, k) => '[' + qeLabel(FIELD_ALIAS[k.toLowerCase()] || k.toLowerCase()).toLowerCase() + ']'))}</small></button>`).join('') : `<p class="empty-s">No templates match “${esc(ui.qe.q)}”.</p>`; }
 // fill the blanks in place, so anything edited by hand stays as it is
 function qeFillDom(){ const t = qeTpl(); if (!t) return; const bl = qeBlanks(t);
@@ -3943,7 +3943,7 @@ V.qemail = () => {
   const bl = t ? qeBlanks(t) : []; const miss = bl.filter(x => !String(ui.qe.vals[x.key] || '').trim()).map(x => x.label);
   return head('Quick Email', 'Pick one of our templates, fill in the blanks, change anything you like, then copy it into your email. Nothing is sent from here.')
   + `<div class="qe"><section class="panel qe-l"><div class="qe-lt"><input type="search" class="qe-q" placeholder="Search templates" data-input="qeQ" value="${esc(ui.qe.q)}" autocomplete="off" aria-label="Search templates">${canWrite ? `<button type="button" class="btn sm" data-act="tplEdit" data-from="qe" title="New template">${ic('plus')}New</button>` : ''}</div><div class="qe-list" id="qeList">${qeList()}</div></section>
-    <section class="panel qe-r">${t ? `<div class="ph"><h3>${esc(t.name || 'Template')}</h3><span class="qe-hb">${canWrite ? `<button type="button" class="btn sm" data-act="tplEdit" data-id="${esc(t.id)}" data-from="qe" title="Change this template for everyone">${ic('edit')}Edit template</button><button type="button" class="icon-btn" data-act="tplDel" data-id="${esc(t.id)}" data-from="qe" aria-label="Delete this template" title="Delete template">${ic('trash')}</button>` : ''}<button type="button" class="btn sm ghost" data-act="qeClear" title="Start this email over">Start over</button></span></div>
+    <section class="panel qe-r">${t ? `<div class="ph"><h3>${esc(t.name || 'Template')}</h3><span class="qe-hb">${t.qeOf ? `<span class="chip" title="Changed for Quick Email only">Quick Email version</span>${canWrite ? `<button type="button" class="btn sm ghost" data-act="qeOrig" data-id="${esc(t.id)}">Use normal template</button>` : ''}` : t.kind === 'qe' ? '<span class="chip">Quick Email only</span>' : ''}${canWrite ? `<button type="button" class="btn sm" data-act="tplEdit" data-id="${esc(t.id)}" data-from="qe" title="Change it for Quick Email only">${ic('edit')}Edit template</button><button type="button" class="icon-btn" data-act="tplDel" data-id="${esc(t.id)}" data-from="qe" aria-label="Remove from Quick Email" title="Remove from Quick Email">${ic('trash')}</button>` : ''}<button type="button" class="btn sm ghost" data-act="qeClear" title="Start this email over">Start over</button></span></div>
       ${bl.length ? `<div class="qe-f">${bl.map(x => `<label class="f"><span>${esc(x.label)}</span><input${x.date ? ' type="date"' : ''} data-input="qeV" data-k="${esc(x.key)}" value="${esc(ui.qe.vals[x.key] || '')}" autocomplete="off"></label>`).join('')}</div>` : '<p class="sub">Nothing to fill in for this one.</p>'}
       <div class="qe-mail"><div class="qe-sub"><span>Subject</span><b id="qeSubj" contenteditable="true" spellcheck="true" data-input="qeEdit" role="textbox" aria-label="Subject">${ui.qe.subj}</b><button type="button" class="btn sm pri" data-act="qeCopy" data-w="body">${ic('copy')}Copy message</button></div>
       <div class="qe-body" id="qeBody" contenteditable="true" spellcheck="true" data-input="qeEdit" role="textbox" aria-multiline="true" aria-label="Email message">${ui.qe.body}</div></div>
@@ -6782,7 +6782,14 @@ function templates(){
   const saved = S.templates || {};
   const list = DEFAULT_TEMPLATES.map(t => saved[t.id] ? {...t, ...saved[t.id], id:t.id} : t);
   for (const [id, t] of Object.entries(saved)) if (!DEFAULT_TEMPLATES.some(x => x.id === id)) list.push({...t, id});
-  return list.filter(t => !t.deleted && t.kind !== 'hdwd').sort((a,b) => (a.order ?? 50) - (b.order ?? 50) || 0);
+  return list.filter(t => !t.deleted && t.kind !== 'hdwd' && t.kind !== 'qe').sort((a,b) => (a.order ?? 50) - (b.order ?? 50) || 0);
+}
+// Quick Email's own list: the normal templates, with Quick Email's edited copies in their place. Editing or deleting in Quick Email never touches the normal ones
+function qeTemplates(){
+  const qe = Object.entries(S.templates || {}).map(([id, t]) => ({...t, id})).filter(t => t.kind === 'qe' && !t.deleted);
+  const over = new Map(qe.filter(t => t.qeOf).map(t => [t.qeOf, t]));
+  const list = templates().map(t => over.has(t.id) ? over.get(t.id) : t).filter(t => !t.hidden);
+  return [...list, ...qe.filter(t => !t.qeOf && !t.hidden)];
 }
 function mergeData(dr){
   const co = S.companies[dr.companyId] || {}; const ct = S.contacts[dr.contactId] || null;
@@ -7568,23 +7575,25 @@ function tplDone(tid, deleted){
   if (tplBack === 'qe') { tplBack = ''; if (ui.qe) { if (deleted) { ui.qe.tid = ''; ui.qe.body = null; } else if (tid) { qeStart(tid); } } closeModal(); render(); return; }
   tplManageModal();
 }
-function tplEditModal(id){
-  const t = id ? templates().find(x => x.id === id) : {name:'', subject:'', body:'{greeting} {first_name},\n\n'};
+function tplEditModal(id, qe){
+  const pool = qe ? qeTemplates() : templates();
+  const t = id ? pool.find(x => x.id === id) : {name:'', subject:'', body:'{greeting} {first_name},\n\n'};
   if (!t) return;
   const startHtml = t.html ? cleanHtml(t.body) : textToHtml(t.body);
-  openModal(id ? 'Edit template' : 'New template', `${F('Template name', inp('name', t.name, 'text', 'required'))}
+  openModal(qe ? (id ? 'Edit for Quick Email' : 'New Quick Email template') : id ? 'Edit template' : 'New template', `${qe ? '<p class="banner" style="margin:0 0 10px">Changes here are for Quick Email only. Your normal email templates stay as they are.</p>' : ''}${F('Template name', inp('name', t.name, 'text', 'required'))}
     ${F('Subject', inp('subject', t.subject))}
     <div class="f"><span>Message</span>${rteBar('tplEd', {fields: true, src: true})}<div id="tplEd" class="mailprev rte tpl-ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-ph="Write the email. Use + Field to add things like the contact's first name.">${startHtml}</div><textarea id="tplEdSrc" rows="14" spellcheck="false" hidden aria-label="HTML source"></textarea></div>
     <p class="sub">Words in curly braces, like {first_name}, fill in when someone uses the template. Paste from Outlook or Word to keep formatting and images, or click HTML to edit the source.</p>`, 'Save template', async f => {
-      const tid = id || 't_' + uid();
-      if (templates().some(t => t.id !== id && norm(t.name) === norm(f.name))) { dupWarn(`There's already a template named “${esc(f.name)}”.`); return false; }
+      const tid = qe ? (t.kind === 'qe' ? id : 'tq_' + uid()) : id || 't_' + uid();
+      if (pool.some(x => x.id !== id && norm(x.name) === norm(f.name))) { dupWarn(`There's already a template named “${esc(f.name)}”.`); return false; }
       const ed = $('#tplEd'), src = $('#tplEdSrc'); const body = cleanHtml(src && !src.hidden ? src.value : ed.innerHTML);
       if (!elText(ed).trim() && !(src && !src.hidden && src.value.trim())) { toast('Write the message first.', 'bad'); return false; }
       const keep = t.src === 'spiro' ? {src: 'spiro', spv: t.spv || 1, order: t.order, edited: true} : {};   // still counted as a Spiro template, but updates leave it alone
-      const ok = await put('templates', tid, {name: f.name, subject: f.subject, body, html: true, ...keep});
+      const ok = qe ? await put('templates', tid, {kind: 'qe', qeOf: t.qeOf || (t.kind === 'qe' ? '' : id || ''), name: f.name, subject: f.subject, body, html: true})
+        : await put('templates', tid, {name: f.name, subject: f.subject, body, html: true, ...keep});
       if (ok) { toast('Template saved'); setTimeout(() => tplDone(tid), 0); }
       return ok;
-    }, {wide: true, foot: id ? `<button type="button" class="btn ghost" data-act="tplDel" data-id="${id}" style="margin-right:auto">${ic('trash')}Delete</button>` : ''});
+    }, {wide: true, foot: id ? `<button type="button" class="btn ghost" data-act="tplDel" data-id="${id}"${qe ? ' data-from="qe"' : ''} style="margin-right:auto">${ic('trash')}${qe ? 'Remove from Quick Email' : 'Delete'}</button>` : ''});
   updTplPrev();
 }
 function updTplPrev(){
@@ -9042,10 +9051,18 @@ const A = {
   rte: d => rteExec(d.t, d.cmd),
   rteSrc: (d, el) => { const ed = document.getElementById(d.t), src = document.getElementById(d.t + 'Src'); if (!ed || !src) return; const on = src.hidden; if (on) { src.value = ed.innerHTML; } else { ed.innerHTML = cleanHtml(src.value); } src.hidden = !on; ed.hidden = on; el.setAttribute('aria-pressed', on); el.classList.toggle('on', on); el.closest('.rte-bar').classList.toggle('src', on); },
   spiroImport: () => spiroImport(),
-  tplEdit: d => { tplBack = d.from || ''; tplEditModal(d.id); },
+  tplEdit: d => { tplBack = d.from || ''; tplEditModal(d.id, d.from === 'qe'); },
+  qeOrig: d => { const t = qeTemplates().find(x => x.id === d.id); if (!t || !t.qeOf) return;
+    confirmModal('Go back to the normal template?', `Quick Email will use “${esc(templates().find(x => x.id === t.qeOf)?.name || t.name)}” as it is in your normal templates. Your Quick Email changes to it are removed.`, 'Use the normal one', async () => {
+      const ok = await del('templates', t.id); if (ok) { qeStart(t.qeOf); render(); toast('Back to the normal template'); } return ok; }); },
   tplDup: async d => { const t = templates().find(x => x.id === d.id); if (!t) return; let n = `${t.name} (copy)`, i = 2; while (templates().some(x => norm(x.name) === norm(n))) n = `${t.name} (copy ${i++})`;
     const nid = 't_' + uid(); if (await put('templates', nid, {name: n, subject: t.subject || '', body: t.body || '', html: t.html !== false})) { toast('Copy made. Change it and save.'); tplBack = d.from || ''; tplEditModal(nid); } },
-  tplDel: d => { const back = d.from || ''; confirmModal('Delete template?', `${esc(templates().find(t => t.id === d.id)?.name || '')}<br><span class="sub">It's removed for the whole team.</span>`, 'Delete', async () => { const isDefault = DEFAULT_TEMPLATES.some(t => t.id === d.id); const ok = isDefault ? await put('templates', d.id, {deleted: true}) : await del('templates', d.id); if (ok) { toast('Template deleted'); tplBack = back; setTimeout(() => tplDone(d.id, true), 0); } else tplBack = ''; return ok; }); },
+  tplDel: d => { const back = d.from || '';
+    if (back === 'qe') { const t = qeTemplates().find(x => x.id === d.id); if (!t) return;
+      return confirmModal('Remove from Quick Email?', `${esc(t.name)}<br><span class="sub">It won't show in Quick Email anymore. Your normal email templates aren't touched.</span>`, 'Remove', async () => {
+        const ok = t.kind === 'qe' ? (t.qeOf ? await put('templates', t.id, {...S.templates[t.id], hidden: true}) : await del('templates', t.id)) : await put('templates', 'tq_' + uid(), {kind: 'qe', qeOf: t.id, name: t.name, hidden: true});
+        if (ok) { toast('Removed from Quick Email'); tplBack = 'qe'; setTimeout(() => tplDone(d.id, true), 0); } return ok; }); }
+    confirmModal('Delete template?', `${esc(templates().find(t => t.id === d.id)?.name || '')}<br><span class="sub">It's removed for the whole team.</span>`, 'Delete', async () => { const isDefault = DEFAULT_TEMPLATES.some(t => t.id === d.id); const ok = isDefault ? await put('templates', d.id, {deleted: true}) : await del('templates', d.id); if (ok) { toast('Template deleted'); tplBack = back; setTimeout(() => tplDone(d.id, true), 0); } else tplBack = ''; return ok; }); },
   logDraft: async () => { const body = ui.draftHtml ? elText($('#draftHtml')).trim() : $('#draftOut')?.value.trim(); const subj = $('#draftSubj')?.value.trim(); if (!body || !ui.draft) { toast('Choose a template or write a message first.', 'bad'); return; } if (await logAct({type:'email', text: (subj ? subj + '\n' : '') + body, companyId: ui.draft.companyId, contactId: ui.draft.contactId, dealId: ui.draft.dealId})) { if (ui.draft.journey) await jSetStep(ui.draft.journey.eid, ui.draft.journey.idx, 'sent'); await emailJourneyAfterSend(); closeModal(); toast('Logged as email'); } },
 };
 const CHANGE = {
