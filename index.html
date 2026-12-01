@@ -3042,7 +3042,7 @@ function setupModal(step){
     1: `<h2>Hi${first ? ' ' + esc(first) : ''}. Let's set Paper Trail up the way you like it.</h2>
       <p class="su-lead">A quick walk through your personal settings: about 3 minutes. They're just for you, your teammates won't see them, and they follow you to any computer you sign in on. Anything you pick here can be changed later in Settings.</p>
       <div class="su-cards"><div><b>Send from your Outlook</b><small>Emails go out as you, with your signature.</small></div><div><b>Pick a look</b><small>${Object.keys(LOOKS).length + 1} styles to choose from.</small></div><div><b>Easy to read</b><small>Text size, spacing and font.</small></div><div><b>Where you land</b><small>Your start page and what Today shows.</small></div></div>`,
-    2: `<h2>Send email as you</h2><p class="su-lead">Connect your work Outlook so emails go out from your address and customer replies show up on each account.</p>
+    2: noMail() ? `<h2>No email setup needed</h2><p class="su-lead">Your account doesn't use Outlook, so there's nothing to connect. Email buttons open your regular mail app. Click Next.</p>` : `<h2>Send email as you</h2><p class="su-lead">Connect your work Outlook so emails go out from your address and customer replies show up on each account.</p>
       ${item('Outlook', ms ? '<span class="chip good">Connected</span>' : 'Not connected yet', `<button type="button" class="btn${ms ? '' : ' pri'}" data-act="connections">${ms ? 'Manage' : 'Connect Outlook'}</button>`)}
       ${GRAPH || SUPA ? item('Email signature', SIG.html ? '<span class="chip good">Saved</span> Goes at the bottom of emails you send.' : 'Paste your Outlook signature, logos and all.', `<button type="button" class="btn" data-act="sigEdit">${SIG.html ? 'Edit' : 'Set up'}</button>`) : ''}
       <p class="sub">These open in their own window. Close it to come back here.</p>`,
@@ -3301,6 +3301,10 @@ function render(){
   ensureProfiles();
 }
 
+// roles: Admin runs Paper Trail, Manager does the day-to-day work, User does the same work without Outlook (never asked to connect it)
+const ROLE_OPTS = [['manager', 'Manager'], ['admin', 'Admin'], ['user', 'User']];
+const roleName = r => r === 'admin' ? 'Admin' : r === 'user' ? 'User' : 'Manager';
+const noMail = () => !!(SUPA && !DEMO && ME.role === 'user');
 // Quick Email: on your menu when you turn it on in Settings → Appearance (off unless you do)
 const opsOn = () => LOOK.quickEmail === 'show';
 function syncOpsNav(){ const i = VIEWS.findIndex(v => v[0] === 'qemail'); if (opsOn() && i < 0) VIEWS.push(['qemail', 'Quick Email', 'mail']); else if (!opsOn() && i > -1) VIEWS.splice(i, 1); }
@@ -4016,6 +4020,7 @@ function mailTargets(id){
   return {emails, dom};
 }
 function mailBar(id){
+  if (noMail()) return '';
   if (!MCP) return `<div class="mailbar"><span>Connect your Outlook to see your emails with this account here.</span><button class="btn sm" data-act="connections">My connections</button></div>`;
   const {emails, dom} = mailTargets(id); const st = EM[id];
   if (!emails.length && !dom) return `<div class="mailbar"><span>Add email addresses to this account's contacts and your Outlook emails with them will show up here.</span></div>`;
@@ -5916,8 +5921,8 @@ function settingsModal(){
     ['you', 'You', 'users', 'Just for you. Follows your login to any device.', [
       row('spark', 'Set up Paper Trail', setupDone() ? 'Walk through your personal settings again: Outlook, signature, look, text size, email window and start page.' : 'A quick walk through your personal settings: Outlook, signature, look, text size, email window and start page.', btn('setupOpen', setupDone() ? 'Run again' : 'Start', setupDone() ? '' : 'pri')),
       SUPA ? row('users', 'My account', `Signed in as ${esc(ME.name || ME.email || '')}. Change your password or sign out.`, btn('account', 'Open')) : '',
-      row('mail', 'Outlook', `${ms ? '<span class="chip ok">Connected</span> ' : ''}Send email from Paper Trail and see customer emails on each account.`, btn('connections', 'Manage', ms ? '' : 'pri')),
-      GRAPH || SUPA ? row('mail', 'Email signature', SIG.html ? 'Your signature and logos go at the bottom of emails you send.' : 'Set up the signature, with your logos, for emails you send.', btn('sigEdit', SIG.html ? 'Edit' : 'Set up')) : '',
+      noMail() ? '' : row('mail', 'Outlook', `${ms ? '<span class="chip ok">Connected</span> ' : ''}Send email from Paper Trail and see customer emails on each account.`, btn('connections', 'Manage', ms ? '' : 'pri')),
+      (GRAPH || SUPA) && !noMail() ? row('mail', 'Email signature', SIG.html ? 'Your signature and logos go at the bottom of emails you send.' : 'Set up the signature, with your logos, for emails you send.', btn('sigEdit', SIG.html ? 'Edit' : 'Set up')) : '',
       isJason() && FILES.remote() ? row('doc', 'Import contracts', 'Add signed contract PDFs to their accounts in one go. Only you see this.', btn('ciOpen', 'Open')) : '',
       isJason() && SUPA ? row('img', 'Hosted images', 'Pictures with a permanent public link, for email signatures. Only you see this.', btn('hostImgs', 'Open')) : '',
       row('spark', 'Appearance', 'Colors, mode, text size, spacing, font and start page.', btn('look', 'Customize')),
@@ -8961,7 +8966,7 @@ const A = {
   // a former user (added by an import) who actually works here: same profile, so every record they own stays theirs
   uMakeReal: d => { const u = USERS.find(x => x.id === d.id); if (!u || !isAdmin() || !SUPA) return;
     openModal(`Make ${u.name} a user`, `<p class="sub">${esc(u.name)} keeps everything they already own. They get an invite code that works for 7 days; send them the site link and the code, and they choose their own password under “First time here?”.</p>
-      <div class="grid2">${F('Work email', inp('uEmail', '', 'email', 'placeholder="name@allpointsprotects.com" required'))}${F('Role', sel('uRole', [['manager', 'Manager'], ['admin', 'Admin']], 'manager'))}</div>`, 'Make a user', async f => {
+      <div class="grid2">${F('Work email', inp('uEmail', '', 'email', 'placeholder="name@allpointsprotects.com" required'))}${F('Role', sel('uRole', ROLE_OPTS, 'manager'))}</div>`, 'Make a user', async f => {
         const email = (f.uEmail || '').trim().toLowerCase();
         if (!EMAIL_RE.test(email)) { toast('Enter a valid work email.', 'bad'); return false; }
         if (USERS.some(x => x.id !== u.id && (x.email || '').toLowerCase() === email)) { toast('That email is already a user.', 'bad'); return false; }
@@ -8987,7 +8992,9 @@ const A = {
   coach: d => coach(d.id),
   coachTask: async d => { const c = ui.ai[d.k]?.coach; const dealId = d.k.slice(2); const deal = S.deals[dealId]; if (!c || !c.task) return; if (await put('tasks', uid(), {title: c.task.title, due: addDays(today(), Math.max(0, Math.min(60, parseInt(c.task.dueInDays) || 2))), assigneeId: ME.id, companyId: deal?.companyId, dealId})) toast('Reminder set'); },
   aiClear: d => { delete ui.ai[d.k]; render(); },
-  draft: d => draftModal(d.col, d.id, d.purpose, null, d.to),
+  draft: d => { if (noMail()) { const r = d.col === 'contacts' ? S.contacts[d.id] : null; const to = d.to || (r ? ctMail(r) : (L('contacts').find(c => c.companyId === (d.col === 'companies' ? d.id : (S.deals[d.id] || {}).companyId) && ctMail(c)) ? ctMail(L('contacts').find(c => c.companyId === (d.col === 'companies' ? d.id : (S.deals[d.id] || {}).companyId) && ctMail(c))) : ''));
+      if (!to) { toast('No email address on file.', 'bad'); return; } location.href = 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@'); return; }
+    draftModal(d.col, d.id, d.purpose, null, d.to); },
   emailOpen: d => emailOpen(d),
   emailFull: () => { EMV.full = !EMV.full; emailPaint(); },
   dCcShow: d => { const row = $(`#d${d.k}Row`), b = $(`#d${d.k}B`); if (row) row.hidden = false; if (b) b.hidden = true; const f = $(`#d${d.k}`); if (f) f.focus(); },
@@ -10573,11 +10580,11 @@ function usersModal(){
     const su = SETUP[u.id] || (u.user_id && SETUP[u.user_id]) || null;
     return `<li class="urow"><div><b>${esc(u.name)}${me ? ' (you)' : ''}</b><small>${/\.invalid$/.test(u.email || '') ? 'Former user' : esc(u.email)}${admin && u.active ? ` · ${su && su.doneAt ? 'finished setup ' + esc(new Date(su.doneAt).toLocaleDateString('en-US', {month: 'short', day: 'numeric'})) : 'hasn\'t done setup yet'}` : ''}</small></div>
       <div class="uact">${!u.active ? '<span class="chip">Deactivated</span>' : !pending ? '<span class="chip good">Active</span>' : !admin || !u.invite_code ? '<span class="chip warn">Invited</span>' : expired ? '<span class="chip bad" title="Make a new code to invite them again">Code expired</span>' : `<span class="chip warn" title="Expires ${esc(new Date(u.invite_exp).toLocaleDateString('en-US', {month: 'short', day: 'numeric'}))}">Code ${esc(u.invite_code)}</span><button type="button" class="btn sm ghost" data-act="copy" data-t="${esc(u.invite_code)}" aria-label="Copy code">${ic('copy')}</button><button type="button" class="btn sm" data-act="uWelcome" data-id="${u.id}">${ic('mail')}Welcome email</button>`}
-      ${admin && !me ? `<select data-change="uRole" data-id="${u.id}" aria-label="Role">${[['admin', 'Admin'], ['manager', 'Manager']].map(([k, l]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${admin && !me ? `<select data-change="uRole" data-id="${u.id}" aria-label="Role">${ROLE_OPTS.map(([k, l]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <button type="button" class="btn sm ghost" data-act="reassign" data-id="${u.id}" title="Move this person's records to someone else">Reassign</button><button type="button" class="btn sm ghost" data-act="uActive" data-id="${u.id}"${/\.invalid$/.test(u.email || '') ? ' hidden' : ''}>${u.active ? 'Deactivate' : 'Reactivate'}</button>${!u.user_id ? `<button type="button" class="btn sm ghost" data-act="uCode" data-id="${u.id}">New code</button>` : ''}` : `<span class="chip">${u.role === 'admin' ? 'Admin' : 'Manager'}</span>`}</div></li>`; };
   openModal('Users', `<p class="sub">${admin ? 'Add the people who use Paper Trail. Each new person gets an invite code that works for 7 days: send them the site link and the code, and they choose their own password under “First time here?”.' : 'People who use Paper Trail. Only an admin can add users.'}</p>
     <ul class="users" id="usersList">${USERS.slice().sort((a, b) => /\.invalid$/.test(a.email || '') - /\.invalid$/.test(b.email || '')).map(row).join('') || '<li class="sub">No users yet.</li>'}</ul>
-    ${admin ? `<h3 style="margin-top:14px">Add a user</h3><div class="grid3">${F('Name', inp('uName', '', 'text', 'placeholder="Kate Dillon"'))}${F('Work email', inp('uEmail', '', 'email', 'placeholder="kate@allpointsprotects.com"'))}${F('Role', sel('uRole', [['manager', 'Manager'], ['admin', 'Admin']], 'manager'))}</div>
+    ${admin ? `<h3 style="margin-top:14px">Add a user</h3><div class="grid3">${F('Name', inp('uName', '', 'text', 'placeholder="Kate Dillon"'))}${F('Work email', inp('uEmail', '', 'email', 'placeholder="kate@allpointsprotects.com"'))}${F('Role', sel('uRole', ROLE_OPTS, 'manager'))}</div>
       <p class="sub">Managers can see and change everything except importing data and managing users.</p>` : ''}`,
     admin ? 'Add user' : null, admin ? async f => {
       const name = (f.uName || '').trim(), email = (f.uEmail || '').trim().toLowerCase();
@@ -10596,7 +10603,7 @@ function usersModal(){
 }
 async function uPatch(id, fields){ const {error} = await SUPA.sb.from('profiles').update(fields).eq('id', id); if (error) { toast("Couldn't save: " + error.message, 'bad'); return; } await loadProfiles(); }
 function accountModal(){
-  openModal('My account', `<p class="sub">Signed in as <b>${esc(ME.name || '')}</b> (${esc(ME.email || '')}), ${ME.role === 'admin' ? 'Admin' : 'Manager'}.</p>
+  openModal('My account', `<p class="sub">Signed in as <b>${esc(ME.name || '')}</b> (${esc(ME.email || '')}), ${roleName(ME.role)}.</p>
     <label class="f"><span>New password</span><input name="pw" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></label>`, 'Change password', async f => {
       if (!f.pw || f.pw.length < 8) { toast('Use at least 8 characters.', 'bad'); return false; }
       const {error} = await SUPA.sb.auth.updateUser({password: f.pw}); if (error) { toast(error.message, 'bad'); return false; }

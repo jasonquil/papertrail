@@ -38,7 +38,7 @@ create table if not exists public.profiles (
   id         text primary key,                 -- what records use as ownerId / assigneeId
   name       text not null,
   email      text not null,
-  role       text not null default 'manager' check (role in ('admin', 'manager')),
+  role       text not null default 'manager' check (role in ('admin', 'manager', 'user')),
   active     boolean not null default true,
   user_id    uuid unique references auth.users (id) on delete set null,   -- their login, once they've set it up
   created_at timestamptz not null default now()
