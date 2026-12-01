@@ -2417,6 +2417,43 @@ const NDP_PAY = ['Credit card', 'Check', 'Cash', 'Invoice', 'Card on file'];
 const ndpCell = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
 // one row in the sheet's column order, tab-separated so Excel spreads it across
 const NDP_PHONES = new Set(['Contact Phone', 'Alternate phone number/onsite contact']);
+// ---------- Push to NDP: the job goes straight into its day's tab of the New Daily Purge workbook ----------
+const NDP_LINK = 'https://netorgft3399158-my.sharepoint.com/:x:/g/personal/jason_allpointsprotects_com/IQBi70x7zI2kSopuTwaVyQyAAdRoqyKlKH6mx97DKChPK78?e=i4W2RY';
+const MONTHS_ = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+// tab names like "December 2 2026" or "December 8, 2026"
+function ndpTabYmd(name){ const m = /([a-z]+)\.?\s+(\d{1,2})\s*,?\s+(\d{4})/i.exec(String(name || '')); if (!m) return ''; const mo = MONTHS_.findIndex(x => x.startsWith(m[1].toLowerCase().slice(0, 3)));
+  return mo < 0 ? '' : `${m[3]}-${String(mo + 1).padStart(2, '0')}-${String(+m[2]).padStart(2, '0')}`; }
+const ndpTabName = ymd => { const d = parseYmd(ymd); return `${d.toLocaleDateString('en-US', {month: 'long'})} ${d.getDate()} ${d.getFullYear()}`; };
+const colNum = s => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+const colName = n => { let s = ''; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+const ndpPushBtn = id => canWrite ? `<button class="btn sm" data-act="ndpCopy" data-id="${id}" data-push="1" title="Adds this job to its day's tab in the New Daily Purge spreadsheet">${ic('up')}Push to NDP</button>` : '';
+function ndpPushErr(e, date){
+  const c = e && e.code;
+  if (c === 'ndp_no_tab') return `There's no tab for ${ndpTabName(date)} in the NDP spreadsheet yet. Make that tab, then push again.`;
+  if (c === 'ndp_no_header') return `The ${ndpTabName(date)} tab doesn't have its header row (Business Name/Client…) yet. Add the headers, then push again.`;
+  if (c === 'files_consent') return 'Microsoft needs your OK, once, for Paper Trail to add rows to Excel. Click Allow, sign in, accept, then push again.';
+  if (c === 'files_denied' || c === 'ndp_missing') return "Couldn't open the NDP spreadsheet. Make sure it's shared with you with edit access.";
+  if (c === 'ndp_protected') return `The ${ndpTabName(date)} tab is protected, so Paper Trail can't add to it. Unprotect it (Review → Protect sheet) and push again.`;
+  if (c === 'server_not_connected' || c === 'needs_reauth') return 'Connect Outlook first (Settings → My connections). Push to NDP uses the same Microsoft sign-in.';
+  return "Couldn't push to NDP: " + (e && e.message || 'something went wrong') + '. Copy to NDP still works.';
+}
+async function ndpPush(id, vals){
+  const d = S.deals[id]; if (!d) return false;
+  if (!isDate(d.serviceDate)) { toast('Set a service date on this opportunity first, so Paper Trail knows which day it goes on.', 'bad'); return false; }
+  if (!GRAPH || !MCP || MCP !== GRAPH) { toast('Push to NDP works on the Paper Trail website with Outlook connected. Use Copy to NDP here.', 'bad'); return false; }
+  const send = {}; NDP_COLS.slice(NDP_FROM).forEach(col => { if (NDP_HIDE.has(col) || col === 'Credit card info') return; const v = vals[col]; if (v) send[col] = NDP_PHONES.has(col) ? phonePretty(v) : v; });   // never the card number
+  const b = $('#mform [type=submit]'); if (b) { b.disabled = true; b.textContent = 'Pushing…'; }
+  let r; try { r = (await MCP.callTool(MS, 'ndp_push', {link: NDP_LINK, date: d.serviceDate, values: send})).payload; }
+  catch (e) { if (b) { b.disabled = false; b.textContent = 'Push to NDP'; }
+    toast(ndpPushErr(e, d.serviceDate), 'bad', e && e.code === 'files_consent' ? {label: 'Allow', fn: () => GRAPH.allowFiles().then(() => toast('Excel allowed. Click Push to NDP again.'), x => toast(x && x.code === 'approval_required' ? 'Your Microsoft account needs IT to approve this. Ask TJ to click Grant admin consent for the Paper Trail app.' : (x && x.message) || "Couldn't finish the Microsoft sign-in.", 'bad'))} : undefined); return false; }
+  const before = Array.isArray(d.ndpPushes) ? d.ndpPushes : [];
+  await patch('deals', id, {ndpPushes: [...before, {date: d.serviceDate, sheet: r.sheet, row: r.row, at: Date.now(), by: ME.id || ''}]});
+  logAct({type: 'note', text: `Pushed to the New Daily Purge sheet: ${r.sheet}, row ${r.row}`, companyId: d.companyId, dealId: id});
+  if (before.length) { const p = before[before.length - 1];
+    toast(`Added to ${r.sheet}. This job was already pushed to ${p.sheet || ndpTabName(p.date)}${p.date === d.serviceDate ? ' before' : ''}. Tell Ops ${p.date === d.serviceDate ? 'there may be two rows for it' : 'the date changed so they can remove the old row'}.`, 'bad'); }
+  else toast(`Added to ${r.sheet}, row ${r.row}.`);
+  return true;
+}
 function ndpRow(dealId, vals){ const v = vals || ndpAuto(dealId); if (!v) return null; return NDP_COLS.slice(NDP_FROM).map(k => ndpCell(NDP_PHONES.has(k) ? phonePretty(v[k]) : v[k])).join('\t'); }
 
 // ---------- store ----------
@@ -3784,7 +3821,7 @@ V.opp = () => {
   const f = (label, val, wide, k) => k && W ? (k === 'serviceType' || k === 'fees' ? `<div class="cpf ed${wc(wide)}" role="group" aria-label="${label}"><span>${label}${just(k)}</span><div>${oppEditor({...d, id}, k)}</div></div>` : `<label class="cpf ed${wc(wide)}"><span>${label}${just(k)}</span><div>${oppEditor({...d, id}, k)}</div></label>`)
     : `<div class="cpf${wc(wide)}"><span>${label}</span><div>${val || '<span class="sub">—</span>'}</div></div>`;
   const closed = !isOpen(d);
-  const headBtns = `<button class="btn sm" data-act="ndpCopy" data-id="${id}" title="Copies this opportunity as one row for the New Daily Purge sheet">${ic('copy')}Copy to NDP</button><button class="btn sm" data-act="draft" data-col="deals" data-id="${id}">${ic('mail')}Email</button>${W ? `<button class="btn sm" data-act="newTask" data-co="${esc(d.companyId || '')}" data-deal="${id}">${ic('bell')}Reminder</button><button class="btn sm" data-act="newQuote" data-co="${esc(d.companyId || '')}" data-deal="${id}">${ic('tag')}Quote</button><button class="btn sm" data-act="jStart" data-co="${esc(d.companyId || '')}" data-ct="${esc(d.contactId || '')}" data-deal="${id}">${ic('route')}Journey</button><button class="btn sm ghost" data-act="moreMenu" data-k="deal" data-id="${id}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More">${ic('dots')}</button>` : ''}`;
+  const headBtns = `<button class="btn sm" data-act="ndpCopy" data-id="${id}" title="Copies this opportunity as one row for the New Daily Purge sheet">${ic('copy')}Copy to NDP</button>${ndpPushBtn(id)}<button class="btn sm" data-act="draft" data-col="deals" data-id="${id}">${ic('mail')}Email</button>${W ? `<button class="btn sm" data-act="newTask" data-co="${esc(d.companyId || '')}" data-deal="${id}">${ic('bell')}Reminder</button><button class="btn sm" data-act="newQuote" data-co="${esc(d.companyId || '')}" data-deal="${id}">${ic('tag')}Quote</button><button class="btn sm" data-act="jStart" data-co="${esc(d.companyId || '')}" data-ct="${esc(d.contactId || '')}" data-deal="${id}">${ic('route')}Journey</button><button class="btn sm ghost" data-act="moreMenu" data-k="deal" data-id="${id}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More">${ic('dots')}</button>` : ''}`;
   return `<div class="cp"><button class="lnk back" data-act="go" data-v="pipeline">← Opportunities</button>
     <div class="cp-head"><span class="cp-ic">${ic('cols')}</span><div class="cp-name"><h1>${esc(oppTypeName(d.name) || 'Opportunity')}</h1><p class="sub">${d.companyId ? `<button class="lnk" data-act="coPage" data-id="${d.companyId}">${esc(cname(d.companyId))}</button>` : 'No account'}</p></div>
       <div class="vh-act">${W ? stageSel({...d, id}, 'rowStage') : stageChip(d)}${headBtns}</div></div>
@@ -4184,7 +4221,7 @@ const DETAIL = {
     const tasks = L('tasks').filter(k => k.dealId === id && !k.done);
     const late = isOpen(d) && isDate(d.closeDate) && d.closeDate < today();
     return `<div class="dh"><div><p class="eyebrow">Opportunity</p><h2>${esc(oppTypeName(d.name))}</h2>${d.companyId ? `<div>${link('companies', d.companyId)}</div>` : ''}</div>${closeBtn}</div>
-    <div class="dacts"><button class="btn sm pri" data-act="oppPage" data-id="${id}">${ic('cols')}Details</button><button class="btn sm" data-act="ndpCopy" data-id="${id}" title="Copies this opportunity as one row for the New Daily Purge sheet">${ic('copy')}Copy to NDP</button>${canWrite ? `<button class="btn sm" data-act="editDeal" data-id="${id}">${ic('edit')}Edit</button><button class="btn sm" data-act="jStart" data-co="${esc(d.companyId || '')}" data-ct="${esc(d.contactId || '')}" data-deal="${id}">${ic('route')}Start journey</button>` : ''}<button class="btn sm" data-act="draft" data-col="deals" data-id="${id}">${ic('mail')}Email</button>${canWrite ? `<button class="btn sm ghost" data-act="moreMenu" data-k="deal" data-id="${id}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More">${ic('dots')}</button>` : ''}</div>
+    <div class="dacts"><button class="btn sm pri" data-act="oppPage" data-id="${id}">${ic('cols')}Details</button><button class="btn sm" data-act="ndpCopy" data-id="${id}" title="Copies this opportunity as one row for the New Daily Purge sheet">${ic('copy')}Copy to NDP</button>${ndpPushBtn(id)}${canWrite ? `<button class="btn sm" data-act="editDeal" data-id="${id}">${ic('edit')}Edit</button><button class="btn sm" data-act="jStart" data-co="${esc(d.companyId || '')}" data-ct="${esc(d.contactId || '')}" data-deal="${id}">${ic('route')}Start journey</button>` : ''}<button class="btn sm" data-act="draft" data-col="deals" data-id="${id}">${ic('mail')}Email</button>${canWrite ? `<button class="btn sm ghost" data-act="moreMenu" data-k="deal" data-id="${id}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More">${ic('dots')}</button>` : ''}</div>
     <dl class="facts">
       <dt>Stage</dt><dd>${canWrite ? `<select id="dealStage" data-change="dealStage" data-id="${id}" aria-label="Stage" style="width:auto">${STAGES.map(s => `<option value="${s.k}" ${stage(d).k===s.k?'selected':''}>${s.l}</option>`).join('')}</select>` : stageChip(d)}</dd>
       ${fact('Annual projected', d.value ? `<b class="num">${money(d.value)}</b>` : '')}
@@ -6006,11 +6043,11 @@ function makeGraph(cfg){
     try { return (await refreshing).access; } catch (e) { if (e.code === 'needs_reauth') save({...tok, access: '', refresh: '', expired: true}); throw e; }
   }
   // sign in with a popup: Microsoft sends the code back to this same page, which we read from the popup
-  async function login(){
+  async function login(extra){
     const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
     const challenge = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     const state = b64u(crypto.getRandomValues(new Uint8Array(12)));
-    const url = `${auth}/authorize?` + new URLSearchParams({client_id: cfg.client, response_type: 'code', redirect_uri: msRedirect(), response_mode: 'query', scope: MS_SCOPES, code_challenge: challenge, code_challenge_method: 'S256', state, prompt: 'select_account', ...(tok && tok.email ? {login_hint: tok.email} : {})});
+    const url = `${auth}/authorize?` + new URLSearchParams({client_id: cfg.client, response_type: 'code', redirect_uri: msRedirect(), response_mode: 'query', scope: MS_SCOPES + (extra ? ' ' + extra : ''), code_challenge: challenge, code_challenge_method: 'S256', state, prompt: 'select_account', ...(tok && tok.email ? {login_hint: tok.email} : {})});
     const w = window.open(url, 'pt-ms-login', 'width=520,height=680');
     if (!w) throw err('tool_error', 'Your browser blocked the Microsoft sign-in window. Allow pop-ups for this site and try again.');
     const code = await new Promise((resolve, reject) => {
@@ -6036,11 +6073,52 @@ function makeGraph(cfg){
     if (!res.ok) { const j = await res.json().catch(() => ({})); throw err(res.status === 403 ? 'approval_required' : 'tool_error', (j.error && j.error.message) || `Outlook returned ${res.status}`); }
     return res.status === 202 || res.status === 204 ? {} : res.json();
   }
+  // Excel (the New Daily Purge workbook): its own token for the Files permission, so mail keeps working even if that permission isn't approved
+  let ftok = null;
+  async function filesAccess(){
+    if (ftok && Date.now() < ftok.exp) return ftok.access;
+    await access();
+    const res = await fetch(auth + '/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: cfg.client, scope: 'https://graph.microsoft.com/Files.ReadWrite.All offline_access', grant_type: 'refresh_token', refresh_token: tok.refresh})});
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw err(/AADSTS65001|AADSTS90094|consent|invalid_grant|interaction_required/i.test((j.error || '') + ' ' + (j.error_description || '')) ? 'files_consent' : 'tool_error', String(j.error_description || 'Microsoft sign-in failed').split('\r\n')[0]);
+    if (j.refresh_token) save({...tok, refresh: j.refresh_token});
+    ftok = {access: j.access_token, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000}; return ftok.access;
+  }
+  async function fapi(path, opts = {}){
+    const a = await filesAccess();
+    const res = await fetch('https://graph.microsoft.com/v1.0' + path, {...opts, headers: {Authorization: 'Bearer ' + a, ...(opts.body ? {'Content-Type': 'application/json'} : {})}});
+    if (res.status === 429 || res.status === 503) throw err('busy', 'Excel is busy. Try again in a minute.');
+    if (!res.ok) { const j = await res.json().catch(() => ({})); const m = (j.error && j.error.message) || `Excel returned ${res.status}`;
+      throw err(/protect/i.test(m) ? 'ndp_protected' : res.status === 403 ? 'files_denied' : res.status === 404 ? 'ndp_missing' : 'tool_error', m); }
+    return res.status === 204 ? {} : res.json();
+  }
   const addr = x => x && x.emailAddress && x.emailAddress.address ? String(x.emailAddress.address).toLowerCase() : '';
   const recips = list => (list || []).map(r => ({emailAddress: {address: r}}));
   const shape = m => ({id: m.id, uri: m.id, internetMessageId: m.internetMessageId, subject: m.subject, sender: addr(m.from) || addr(m.sender), recipients: [...(m.toRecipients || []), ...(m.ccRecipients || [])].map(addr).filter(Boolean), receivedDateTime: m.receivedDateTime, sentDateTime: m.sentDateTime, bodyPreview: m.bodyPreview, webLink: m.webLink, hasAttachments: m.hasAttachments});
   const SEL = '$select=id,internetMessageId,subject,from,sender,toRecipients,ccRecipients,receivedDateTime,sentDateTime,bodyPreview,webLink,hasAttachments';
   const tools = {
+    // add one job to the day's tab of the New Daily Purge workbook: columns are matched by their header names, the row goes under the last filled one
+    async ndp_push(i){
+      const enc = 'u!' + btoa(unescape(encodeURIComponent(i.link))).replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
+      const it = await fapi(`/shares/${enc}/driveItem?$select=id,name,parentReference`);
+      const base = `/drives/${encodeURIComponent(it.parentReference.driveId)}/items/${encodeURIComponent(it.id)}/workbook`;
+      const ws = (await fapi(`${base}/worksheets?$select=id,name`)).value || [];
+      const sh = ws.find(w => ndpTabYmd(w.name) === i.date);
+      if (!sh) throw err('ndp_no_tab', 'No tab for that day.');
+      const sid = encodeURIComponent(sh.id);
+      const ur = await fapi(`${base}/worksheets/${sid}/usedRange(valuesOnly=true)?$select=address,values`);
+      const m = /!?\$?([A-Z]+)\$?(\d+)/.exec(String(ur.address || '').split('!').pop() || ''); const c0 = m ? colNum(m[1]) : 1, r0 = m ? +m[2] : 1;
+      const vals = ur.values || []; const hk = v => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const hr = vals.findIndex(row => row.some(v => hk(v) === 'business name/client'));
+      if (hr < 0) throw err('ndp_no_header', 'No header row.');
+      const head = vals[hr].map(hk), bi = head.indexOf('business name/client');
+      let last = hr; for (let r = hr + 1; r < vals.length; r++) if (String(vals[r][bi] ?? '').trim()) last = r;
+      const row = r0 + last + 1;
+      const cells = head.map((h, j) => { const k = Object.keys(i.values).find(x => hk(x) === h); return k ? String(i.values[k] ?? '') : ''; });
+      for (let j = 0; j < cells.length; j++) { if (!cells[j]) continue; let e = j; while (e + 1 < cells.length && cells[e + 1]) e++;
+        await fapi(`${base}/worksheets/${sid}/range(address='${colName(c0 + j)}${row}:${colName(c0 + e)}${row}')`, {method: 'PATCH', body: JSON.stringify({values: [cells.slice(j, e + 1)]})}); j = e; }
+      return {payload: {sheet: sh.name, row}};
+    },
     async get_me(){ const me = await api('/me?$select=displayName,mail,userPrincipalName'); return {payload: me}; },
     async outlook_email_search(i){
       const term = i.sender ? (String(i.sender).includes('@') ? `from:${i.sender}` : String(i.sender)) : i.recipient ? `to:${i.recipient}` : String(i.query || '');   // a bare domain is searched as text; results are matched to the account afterwards
@@ -6066,6 +6144,7 @@ function makeGraph(cfg){
     who: () => tok ? {email: tok.email || '', name: tok.name || ''} : null,
     expired: () => !!(tok && tok.expired),
     signedIn, login, logout: () => save(null),
+    allowFiles: async () => { await login('https://graph.microsoft.com/Files.ReadWrite.All'); ftok = null; },   // one-time Microsoft prompt to let Paper Trail add rows to Excel
     async callTool(_server, name, input){ const f = tools[name]; if (!f) throw err('tool_error', 'Not available'); if (!signedIn()) throw err(tok && tok.expired ? 'needs_reauth' : 'server_not_connected', 'Outlook is not connected.'); return f(input || {}); },
     async listTools(){ return {servers: [{server: MS, authStatus: tok && tok.expired ? 'needs_reauth' : 'ok', tools: Object.keys(tools).map(name => ({name}))}]}; },
     perms: {
@@ -8681,7 +8760,8 @@ function journeyLibraryModal(){
 
 // ---------- actions ----------
 const A = {
-  ndpCopy: d => { const id = d.id, auto = ndpAuto(id); if (!auto) return;
+  ndpCopy: d => { const id = d.id, auto = ndpAuto(id), push = !!d.push; if (!auto) return;
+    if (push && !isDate((S.deals[id] || {}).serviceDate)) { toast('Set a service date on this opportunity first, so Paper Trail knows which day it goes on.', 'bad'); return; }
     const saved = prefGet('ndp-' + id, {}) || {};   // what you typed by hand last time for this opportunity (never card numbers)
     const kind = {'Additional Notes/Stairs/elevator': 'ta', 'How are they paying?': 'pay', 'Scheduled': 'date'};
     const field = (col, i) => { if (NDP_HIDE.has(col)) return ''; const v = col in auto ? auto[col] : (col === 'Credit card info' ? '' : saved[col] || ''); const k = kind[col];
@@ -8691,10 +8771,11 @@ const A = {
           <input class="ndp-other" name="n${i}_o" value="${esc(other ? v : '')}" placeholder="How?" aria-label="Other way of paying" autocomplete="off"${other ? '' : ' hidden'}></div></div>`; }
       const box = k === 'ta' ? ta('n' + i, v, 2) : inp('n' + i, NDP_PHONES.has(col) ? phonePretty(v) : v, 'text', `autocomplete="off"${k === 'date' ? ' placeholder="e.g. 10/28"' : ''}${NDP_PHONES.has(col) ? ' data-phtext="1" inputmode="tel"' : ''}`);
       return F(esc(col) + (col in auto && v ? ' <small class="ndp-auto">from Paper Trail</small>' : ''), box, k === 'ta' ? 'wide' : ''); };
-    openModal('Copy to NDP', `<p class="sub">Everything Paper Trail knows is already filled in. Check it, change anything you need, add the rest, then copy. Empty boxes stay blank in the sheet.</p>
-      <div class="grid3 ndp">${NDP_COLS.map(field).join('')}</div>`, 'Copy row', f => {
+    openModal(push ? 'Push to NDP' : 'Copy to NDP', `<p class="sub">${push ? `This goes on the <b>${esc(ndpTabName(S.deals[id].serviceDate))}</b> tab of the New Daily Purge spreadsheet. ` : ''}Everything Paper Trail knows is already filled in. Check it, change anything you need, add the rest, then ${push ? 'push' : 'copy'}. Empty boxes stay blank in the sheet.${push ? ' Card numbers are never sent.' : ''}</p>
+      <div class="grid3 ndp">${NDP_COLS.map(field).join('')}</div>`, push ? 'Push to NDP' : 'Copy row', async f => {
         const vals = {}; NDP_COLS.forEach((col, i) => { vals[col] = f['n' + i] === '__other' ? (f['n' + i + '_o'] || '').trim() : f['n' + i] || ''; });
         const keep = {}; for (const col of NDP_COLS) if (!(col in auto) && col !== 'Credit card info' && vals[col]) keep[col] = vals[col]; prefSet('ndp-' + id, keep);
+        if (push) return await ndpPush(id, vals);
         const row = ndpRow(id, vals); const done = () => toast('Copied for New Daily Purge. Click the Business Name/Client cell of an empty row and paste.');
         try { navigator.clipboard.writeText(row).then(done, () => { fallbackCopy(row); }); } catch { fallbackCopy(row); }
         return true; }, {wide: true}); },
