@@ -1682,6 +1682,7 @@ html[data-look="inlet"] .mcal{display:none}
 .msel-o:has(input:checked) span::before{background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/11px no-repeat;border-color:var(--accent)}
 .msel-o:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .msel-oe{padding:4px 0}
+.fp{display:flex!important;flex-wrap:wrap;gap:6px;align-items:center}.fp>*{flex:0 0 auto!important;width:auto!important;margin:0}.fp>.msel-oe{padding:0}.fp-row{padding:4px 0}
 .msel-oe .msel-o{min-height:32px;font-size:.82rem}
 
 .msel-x{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:.84rem;font-weight:700}
@@ -2047,6 +2048,7 @@ function mselHtml(name, list, value, attrs = '', id = '', label = ''){
 }
 function feeMsel(name, value, attrs = '', id = ''){ const cur = feeList(value);
   return `<div class="msel" data-fees="1"${id ? ` id="${id}"` : ''} role="group" aria-label="Additional fees">${FEES.map(([l]) => `<label class="msel-o"><input type="checkbox" value="${esc(l)}"${cur.includes(l) ? ' checked' : ''} data-change="mselPick"><span>${esc(l)}</span></label>`).join('')}<input type="hidden" name="${name}" value="${esc(feeJoin(cur))}"${attrs ? ' ' + attrs : ''}></div>`; }
+const promoPill = attrs => `<label class="msel-o" title="Did they use one of our discounts?"><input type="checkbox" ${attrs}><span>Promo</span></label>`;
 function mselSet(box, value){ if (!box) return; const cur = svcList(value); box.querySelectorAll('input[type=checkbox]').forEach(c => c.checked = cur.includes(c.value)); const h = box.querySelector('input[type=hidden]'); if (h) h.value = svcJoin(cur); elecBox(box); }
 // the new-opportunity form shows its Electronics amount only while Electronics is ticked
 function elecBox(box){ if (!box || box.id !== 'dfSvcType') return; const x = $('#dfElec'), h = box.querySelector('input[type=hidden]'); if (x && h) x.hidden = !svcHas(h.value, 'Electronics'); }
@@ -2057,7 +2059,7 @@ const feeJoin = arr => FEES.map(f => f[0]).filter(x => arr.includes(x)).join(', 
 const feeOn = d => d && (d.service === 'Purge' || feeList(d.fees).length || FEES.some(f => d[f[1]]));   // shown for purges, or whenever fees are already set
 const feeTxt = d => FEES.filter(f => feeList(d.fees).includes(f[0]) || d[f[1]]).map(f => `${f[0]}${pqShow(d[f[1]]) ? ' ' + pqShow(d[f[1]]) : ''}`).join(' · ');
 function feeBox(box){ if (!box || box.id !== 'dfFees') return; const cur = feeList(box.querySelector('input[type=hidden]')?.value); for (const [l, k] of FEES) { const x = $('#dfFee_' + k); if (x) x.hidden = !cur.includes(l); } }
-function feeWrap(){ const w = $('#dfFeesWrap'); if (!w) return; const svc = document.querySelector('#mform [name="service"]')?.value, any = feeList($('#dfFees input[type=hidden]')?.value).length; w.hidden = svc !== 'Purge' && !any; }
+function feeWrap(){ const w = $('#dfFeesWrap'); if (!w) return; const svc = document.querySelector('#mform [name="service"]')?.value, any = feeList($('#dfFees input[type=hidden]')?.value).length; w.hidden = svc !== 'Purge' && !any; const l = $('#dfFpLbl'); if (l) l.innerHTML = w.hidden ? 'Promo' : 'Additional fees &amp; promo <small class="sub">(pick any that apply)</small>'; }
 const INTERVALS = ['As Needed','Weekly','Bi-Weekly','Every 2 weeks','Every 4 weeks','Monthly','Bi-Monthly','Every 8 weeks','Quarterly','Twice a year','Yearly','On call','One-time'];
 const INITIAL_CALL = ['Jason','Kate','Ann','Austin','Sarah','House'];
 const NO_CLOSE = ['Not Decision Maker','Readiness','Gathering Quotes','Price','Schedule','Unknown','Other'];
@@ -3746,6 +3748,7 @@ function oppEditor(d, k){
     case 'source': return S_(o(SOURCES, d.source), d.source);
     case 'initialCall': return S_(o(INITIAL_CALL, d.initialCall), d.initialCall);
     case 'firstCallClose': return S_([['', '—'], ['Yes', 'Yes'], ['No', 'No']], d.firstCallClose);
+    case 'promo': return S_([['', 'No'], ['Yes', 'Yes']], d.promo === 'Yes' ? 'Yes' : '');
     case 'noCloseReason': return S_(o(NO_CLOSE, d.noCloseReason), d.noCloseReason);
     case 'lostReason': return S_(o(LOSS_REASONS, d.lostReason), d.lostReason);
   }
@@ -3828,7 +3831,7 @@ V.opp = () => {
       ${cpField('Sales stage', W ? stageSel({...d, id}, 'rowStage') : stageChip(d))}${f('Annual projected amount', d.value ? `<b class="num">${money(d.value)}</b>` : '', false, 'value')}${f('Price quoted', d.priceQuoted ? `<span class="num">${esc(pqShow(d.priceQuoted))}</span>` : '', false, 'priceQuoted')}
       ${f('Amount of shredding', esc(d.shredAmount), false, 'shredAmount')}${f('Description', d.notes ? `<span style="white-space:pre-wrap">${esc(d.notes)}</span>` : '', 2, 'notes')}
       ${f('Service', esc(d.service), false, 'service')}${f('Service interval', esc(d.interval), false, 'interval')}${f('Service date', isDate(d.serviceDate) ? fmtDate(d.serviceDate) : '', false, 'serviceDate')}
-      ${f('Service type', esc(svcShow(d.serviceType)), true, 'serviceType')}${svcHas(d.serviceType, 'Electronics') || d.elecValue ? f('Electronics: annual projected amount', d.elecValue ? money(d.elecValue) : '', false, 'elecValue') : ''}${feeOn(d) ? f('Additional fees', esc(feeList(d.fees).join(', ')), true, 'fees') + FEES.filter(([l, k]) => feeList(d.fees).includes(l) || d[k]).map(([l, k]) => f(l, pqShow(d[k]) ? `<span class="num">${esc(pqShow(d[k]))}</span>` : '', false, k)).join('') : ''}${cpField('Created', d.createdAt ? new Date(d.createdAt).toLocaleString('en-US', {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'}) : '')}${f('Owner', who(d.ownerId), false, 'ownerId')}
+      ${f('Service type', esc(svcShow(d.serviceType)), true, 'serviceType')}${svcHas(d.serviceType, 'Electronics') || d.elecValue ? f('Electronics: annual projected amount', d.elecValue ? money(d.elecValue) : '', false, 'elecValue') : ''}${W ? `<div class="cpf ed wide" role="group" aria-label="Additional fees and promo"><span>${feeOn(d) ? 'Additional fees &amp; promo' : 'Promo'}${just('fees')}${just('promo')}</span><div class="fp fp-row">${feeOn(d) ? oppEditor({...d, id}, 'fees') : ''}${promoPill(`data-change="promoPick" data-id="${id}"${d.promo === 'Yes' ? ' checked' : ''}`)}</div></div>` : (feeOn(d) ? f('Additional fees', esc(feeList(d.fees).join(', ')), true, 'fees') : '') + f('Promo', d.promo === 'Yes' ? 'Yes' : 'No', false)}${feeOn(d) ? FEES.filter(([l, k]) => feeList(d.fees).includes(l) || d[k]).map(([l, k]) => f(l, pqShow(d[k]) ? `<span class="num">${esc(pqShow(d[k]))}</span>` : '', false, k)).join('') : ''}${cpField('Created', d.createdAt ? new Date(d.createdAt).toLocaleString('en-US', {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'}) : '')}${f('Owner', who(d.ownerId), false, 'ownerId')}
       ${f('Lead source', esc(d.source), false, 'source')}${f('Lead source other', esc(d.sourceOther), false, 'sourceOther')}
       ${f('First call close', esc(d.firstCallClose), false, 'firstCallClose')}${d.firstCallClose === 'No' || d.noCloseReason ? f('Did not close on first call', esc(d.noCloseReason), false, 'noCloseReason') : cpField('Did not close on first call', '')}${d.stage === 'lost' ? f('Reason for loss', esc(d.lostReason), false, 'lostReason') : cpField('Reason for loss', '')}
       ${closed ? f('Closed date', isDate(d.closedAt) ? fmtDate(d.closedAt) : '', false, 'closedAt') : cpField('Closed date', '')}${closed ? f('Closed by', d.closedBy ? who(d.closedBy) : '', false, 'closedBy') : cpField('Closed by', '')}
@@ -4228,6 +4231,7 @@ const DETAIL = {
       ${fact('Lead source', esc(d.source === 'Other' && d.sourceOther ? 'Other: ' + d.sourceOther : d.source))}
       ${fact('Initial call', esc(d.initialCall))}
       ${fact('First call close', esc(d.firstCallClose === 'No' && d.noCloseReason ? 'No · ' + d.noCloseReason : d.firstCallClose))}
+      ${d.promo === 'Yes' ? fact('Promo', 'Yes') : ''}
       ${!isOpen(d) ? fact('Closed date', isDate(d.closedAt) ? fmtDate(d.closedAt) : '') : ''}
       ${!isOpen(d) && d.closedBy ? fact('Closed by', who(d.closedBy)) : ''}
       ${d.stage === 'lost' ? fact('Reason for loss', esc(d.lostReason || 'Not recorded')) : ''}
@@ -4498,6 +4502,7 @@ const FL = {
     {k: 'interval', l: 'Service interval', opts: () => withData(INTERVALS, 'interval'), test: (d, v) => d.interval === v},
     {k: 'source', l: 'Lead source', opts: () => withData(SOURCES, 'source'), test: (d, v) => d.source === v},
     {k: 'firstCallClose', l: 'First call close', opts: () => [['Yes', 'Yes'], ['No', 'No']], test: (d, v) => d.firstCallClose === v},
+    {k: 'promo', l: 'Promo used', opts: () => [['Yes', 'Yes'], ['No', 'No']], test: (d, v) => (d.promo === 'Yes' ? 'Yes' : 'No') === v},
     {k: 'noCloseReason', l: 'Did not close on first call', opts: () => withData(NO_CLOSE, 'noCloseReason'), test: (d, v) => d.noCloseReason === v},
     {k: 'lostReason', l: 'Reason for loss', opts: () => withData(LOSS_REASONS, 'lostReason'), test: (d, v) => d.lostReason === v},
     {k: 'city', l: 'Account city', opts: cityOpts, test: (d, v) => nrm(coOf(d).city) === v},
@@ -4551,7 +4556,7 @@ function fltFresh(f){ const out = {...f}; for (const k of Object.keys(out)) if (
 // ---------- filters: one "Filter" button, add one thing at a time ----------
 // Click Filter, pick what to filter by, then pick the value. Each filter shows as a chip above the list, under a line that
 // says in plain words what you're looking at. Dates: ready-made ranges, or click a start and an end day on the calendar.
-const FM_MAIN = {deals: ['__show', '__date', '__who', 'type', 'service', 'source', 'lostReason'], companies: ['ownerId', '__date', 'kind', 'city', 'tag'], contacts: ['ownerId', '__date', 'city', 'email', 'phone']};
+const FM_MAIN = {deals: ['__show', '__date', '__who', 'type', 'service', 'source', 'promo', 'lostReason'], companies: ['ownerId', '__date', 'kind', 'city', 'tag'], contacts: ['ownerId', '__date', 'city', 'email', 'phone']};
 const FM_DATES = {deals: [['closedAt', 'Closed'], ['created', 'Added'], ['serviceDate', 'Service date']], companies: [['created', 'Added'], ['lastJob', 'Last job']], contacts: [['created', 'Added']]};
 const FM_NAME = {__show: 'Stage', __date: 'Date', __who: 'Person'};
 const fmDateK = t => (FM_DATES[t].find(([k]) => fltOf(t)[k + '_from'] || fltOf(t)[k + '_to']) || [])[0];
@@ -4915,7 +4920,7 @@ function dealForm(id, pre={}){
     <label class="f" id="dfLoss"${hid(d.stage === 'lost')}><span>Reason for loss</span>${sel('lostReason', o(LOSS_REASONS, d.lostReason), d.lostReason)}</label>
     <div class="f full"><span>Service type <small class="sub">(pick all that apply)</small></span>${mselHtml('serviceType', SVC_TYPES, d.serviceType, 'data-change="dfSvcPick"', 'dfSvcType', 'Service type')}
       <label class="msel-x" id="dfElec"${svcHas(d.serviceType, 'Electronics') ? '' : ' hidden'}><span>Electronics: annual projected amount</span><span class="money"><i>$</i>${inp('elecValue', d.elecValue ? d.elecValue : '', 'text', 'inputmode="decimal" placeholder="0"')}</span></label></div>
-    <div class="f full" id="dfFeesWrap"${feeOn(d) ? '' : ' hidden'}><span>Additional fees <small class="sub">(pick any that apply)</small></span>${feeMsel('fees', d.fees, '', 'dfFees')}
+    <div class="f full"><span id="dfFpLbl">${feeOn(d) ? 'Additional fees &amp; promo <small class="sub">(pick any that apply)</small>' : 'Promo'}</span><div class="fp"><div id="dfFeesWrap"${feeOn(d) ? '' : ' hidden'}>${feeMsel('fees', d.fees, '', 'dfFees')}</div>${promoPill(`name="promo" value="Yes"${d.promo === 'Yes' ? ' checked' : ''}`)}</div>
       ${FEES.map(([l, k]) => `<label class="msel-x" id="dfFee_${k}"${feeList(d.fees).includes(l) ? '' : ' hidden'}><span>${l}</span><span class="money"><i>$</i>${inp(k, d[k] ?? '', 'text', 'placeholder="0"')}</span></label>`).join('')}</div>
     <label class="f full"><span>Description</span>${ta('notes', d.notes, 2)}</label>
     <input type="hidden" name="then" id="dfThen" value="">
@@ -4927,7 +4932,7 @@ function dealForm(id, pre={}){
       const nid = id || uid(); const prev = id ? S.deals[id] : {};
       const rec = {...prev, companyId, type: f.type, name: f.type, contactId: (prev.contactId && S.contacts[prev.contactId]?.companyId === companyId ? prev.contactId : '') || (pre.ct && S.contacts[pre.ct]?.companyId === companyId ? pre.ct : ''), stage: f.stage, value: num(f.value), priceQuoted: pqVal(f.priceQuoted), shredAmount: (f.shredAmount || '').trim(),
         service: f.service, serviceType: svcShow(f.serviceType), elecValue: svcHas(f.serviceType, 'Electronics') ? num(f.elecValue) : 0, fees: feeJoin(feeList(f.fees)), ...Object.fromEntries(FEES.map(([l, k]) => [k, feeList(f.fees).includes(l) ? pqVal(f[k]) : ''])), interval: f.interval, serviceDate: f.serviceDate, source: f.source, sourceOther: f.source === 'Other' ? f.sourceOther : '',
-        initialCall: f.initialCall, firstCallClose: f.firstCallClose, notes: f.notes, noCloseReason: f.firstCallClose === 'No' ? f.noCloseReason : '', lostReason: f.stage === 'lost' ? f.lostReason : ''};
+        initialCall: f.initialCall, firstCallClose: f.firstCallClose, promo: f.promo === true || f.promo === 'Yes' ? 'Yes' : '', notes: f.notes, noCloseReason: f.firstCallClose === 'No' ? f.noCloseReason : '', lostReason: f.stage === 'lost' ? f.lostReason : ''};
       if (!rec.ownerId) rec.ownerId = ME.id;
       rec.closedAt = isOpen(rec) ? null : (isDate(f.closedAt) ? f.closedAt : today());
       rec.closedBy = isOpen(rec) ? null : (f.closedBy || prev.closedBy || ME.id || '');
@@ -5887,7 +5892,7 @@ const EXP = {
       ['Sales Stage', d => stage(d).l], ['Closed Date', d => isOpen(d) ? '' : mdy(d.closedAt)], ['Created', d => mdy(d.createdAt)], ['Description', d => d.notes],
       ['Owner', d => nm(d.ownerId)], ['Service', d => d.service], ['Service Interval', d => d.interval], ['Service Date', d => mdy(d.serviceDate)], ['Service Type', d => svcShow(d.serviceType)],
       ['Annual Projected Amount', d => d.value || ''], ['Lead Source', d => d.source], ['Lead Source Other', d => d.sourceOther], ['Initial Call', d => d.initialCall],
-      ['First Call Close', d => d.firstCallClose], ['Reason for Loss', d => d.lostReason], ['Did not Close on First Call', d => d.noCloseReason],
+      ['First Call Close', d => d.firstCallClose], ['Promo', d => d.promo === 'Yes' ? 'Yes' : 'No'], ['Reason for Loss', d => d.lostReason], ['Did not Close on First Call', d => d.noCloseReason],
       ['Closed By', d => isOpen(d) ? '' : nm(d.closedBy)], ['Price Quoted', d => d.priceQuoted || ''], ['Amount of Shredding', d => d.shredAmount || ''], ['Electronics Annual Projected Amount', d => d.elecValue || ''], ['Additional Fees', d => feeList(d.fees).join(', ')], ['Labor Fee', d => d.laborFee || ''], ['Elevator Fee', d => d.elevatorFee || '']],
     form: () => {
       const cur = ui.oppShow || 'open'; const on = k => cur === 'all' || (cur === 'open' ? isOpen({stage: k}) : cur === k);
@@ -9237,6 +9242,7 @@ const CHANGE = {
   dfSvcPick: el => { el.dataset.auto = ''; if (el.name === 'service') feeWrap(); },
   ndpPay: el => { const box = el.closest('.ndp-pay'), o = box && box.querySelector('.ndp-other'); if (!o) return; const other = el.value === '__other' && el.checked; o.hidden = !other; if (other) o.focus(); },
   hdPick: async el => { const v = el.value; if (!v) return; if (await patch('deals', el.dataset.id, {hdwdTpl: v === '-' ? '' : v})) toast(v === '-' ? 'Going by the ZIP again' : `Region set: ${hdwdTpls().find(t => t.id === v)?.name || ''}`); },
+  promoPick: async el => { const id = el.dataset.id; if (!S.deals[id]) return; if (await patch('deals', id, {promo: el.checked ? 'Yes' : ''})) toast(el.checked ? 'Marked as a promo' : 'Promo removed'); },
   mselPick: el => { const box = el.closest('.msel'), h = box && box.querySelector('input[type=hidden]'); if (!h) return; const picked = [...box.querySelectorAll('input[type=checkbox]:checked')].map(c => c.value); h.value = box.dataset.fees ? feeJoin(picked) : svcJoin(picked); elecBox(box); feeBox(box);
     if (box.id === 'dfSvcType' && el.value === 'Electronics' && el.checked) setTimeout(() => $('#dfElec input')?.focus(), 30);   // ticking Electronics: straight to its amount
     if (box.id === 'dfFees' && el.checked) { const k = (FEES.find(f => f[0] === el.value) || [])[1]; setTimeout(() => $('#dfFee_' + k + ' input')?.focus(), 30); }   // ticking a fee: straight to its amount
