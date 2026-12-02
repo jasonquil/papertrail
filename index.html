@@ -2812,11 +2812,7 @@ function attentionBuild(){
       acts:[{l:'Done', act:'taskDone', d:{id:k.id}, pri:1}, {l:'Edit', act:'editTask', d:{id:k.id}}]});
   }
   // open opportunities aren't flagged by close date: Spiro's close dates were automatic (Jason, Oct 26)
-  for (const q of L('quotes').filter(q => q.status === 'sent' && q.sentAt && mine(q))) {
-    const n = daysSince(q.sentAt);
-    if (n >= 5) out.push({sev:'warn', o:3, kind:`Quote waiting ${n} days`, title:`${q.number} · ${qWho(q)}`, sub:`${money2(qTotal(q))} · sent ${rel(q.sentAt)}`,
-      acts:[q.companyId ? {l:'Email', act:'draft', d:{col:'companies', id:q.companyId, purpose:'quote'}} : null, {l:'Open', act:'editQuote', d:{id:q.id}}].filter(Boolean)});
-  }
+  // quotes are for making them only: no "Quote waiting" follow-ups (Jason, Dec 2)
   for (const c of L('contracts').filter(c => (c.status||'active') === 'active' && isDate(c.end) && mine(c))) {
     const n = dayDiff(t, c.end);
     if (n < 0) out.push({sev:'bad', o:0, kind:'Contract expired', title:`${cname(c.companyId)} · ${c.title||'Service agreement'}`, sub:`Ended ${fmtDate(c.end)}`, acts:[{l:'Renew', act:'renew', d:{id:c.id}, pri:1}, {l:'Open', act:'editContract', d:{id:c.id}}]});
@@ -3525,7 +3521,7 @@ function todayBody(){
     <div class="stack">${closedTodayPanel()}${weekPanel()}${readyPanel()}
     <section class="panel"><div class="ph"><h3>Needs attention</h3>${ui.mine || !items.length ? `<span class="chip ${items.length?'warn':'good'}">${items.length || 'All clear'}</span>` : ''}</div>
       ${items.length ? `<ul class="attl">${items.slice(0,25).map(i => `<li class="att ${i.sev}"><div class="att-main"><span class="att-kind">${esc(i.kind)}</span><b>${esc(i.title)}</b><span class="att-sub">${i.sub}</span></div><div class="att-act">${i.acts.map(a => `<button class="btn sm ${a.pri?'pri':''}" data-act="${a.act}"${attrs(a.d)}>${a.l}</button>`).join('')}</div></li>`).join('')}</ul>`
-      : `<p class="empty-s">Nothing needs you right now. Quotes waiting on an answer, journey calls, replies and contracts coming up for renewal show up here. Past-due reminders are in Reminders.</p>`}
+      : `<p class="empty-s">Nothing needs you right now. Journey calls, replies and contracts coming up for renewal show up here. Past-due reminders are in Reminders.</p>`}
     </section></div>
     <div class="stack">
       <section class="panel"><div class="ph"><h3>${route ? "Today's route" : 'Reminders'}</h3><button class="lnk" data-act="go" data-v="reminders">${ui.mine ? tasks.length + ' open · see all' : 'See all'}</button></div>
@@ -5339,16 +5335,17 @@ function cuRows(){
   const days = ui.cuDays || 90, cut = Date.now() - days * 864e5, skipRem = ui.cuSkipRem !== false;
   const remCo = new Set(L('tasks').filter(k => !k.done && k.companyId).map(k => k.companyId));
   return L('deals').filter(d => isOpen(d) && isReal(d)).map(d => ({d, last: Math.max(d.createdAt || 0, X.lastAct[d.id] || 0, (d.companyId && X.lastAct[d.companyId]) || 0)}))
-    .filter(r => r.last < cut && !(skipRem && remCo.has(r.d.companyId))).sort((a, b) => a.last - b.last);
+    .filter(r => r.last < cut && !(skipRem && remCo.has(r.d.companyId)) && (!ui.cuOwner || (r.d.ownerId || '') === ui.cuOwner)).sort((a, b) => a.last - b.last);
 }
 function cleanupModal(){
   if (!isJason() || !canWrite) return;
   const days = ui.cuDays || 90, to = ui.cuTo || 'lost', why = ui.cuWhy || 'Unresponsive', rows = cuRows();
   const seg = (k, opts, cur) => `<div class="segs" role="group">${opts.map(([v, l]) => `<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="cuSet" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
   openModal('Clean up opportunities', `<div class="cu">
-    <p class="sub" style="margin:0">Open opportunities, everyone's, with no call, email or note on the opportunity or its account in the last ${days} days. Everything listed is checked: uncheck any you want to keep open. Only you can see this.</p>
+    <p class="sub" style="margin:0">Open opportunities, ${ui.cuOwner ? `<b>${esc(nm(ui.cuOwner) || 'that person')}'s</b>` : "everyone's"}, with no call, email or note on the opportunity or its account in the last ${days} days. Everything listed is checked: uncheck any you want to keep open. Only you can see this.</p>
     <div class="cu-opts">
       <div class="f"><span>Nothing in the last</span>${seg('cuDays', [[30, '30 days'], [60, '60 days'], [90, '90 days'], [180, '6 months'], [365, '1 year']], days)}</div>
+      <label class="f"><span>Owner</span>${sel('cuOwner', [['', 'Everyone'], ...ownerOpts()], ui.cuOwner || '', 'data-change="cuOwner"')}</label>
       <div class="f"><span>Close them as</span>${seg('cuTo', [['lost', 'Closed Lost'], ['following', 'Closed Still Following Up']], to)}</div>
       ${to === 'lost' ? `<label class="f"><span>Reason for loss</span>${sel('cuWhy', LOSS_REASONS.map(x => [x, x]), why, 'data-change="cuWhy"')}</label>` : ''}
       <label class="f inline"><input type="checkbox" data-change="cuSkip" ${ui.cuSkipRem !== false ? 'checked' : ''}><span style="font-size:.9rem;color:var(--fg)">Leave out accounts that still have an open reminder</span></label>
@@ -9175,6 +9172,7 @@ const CHANGE = {
   hostRep: el => { const f = el.files && el.files[0]; el.value = ''; if (f) hostUpload([f], el.dataset.n); },
   sortSet: el => { ui['sort_' + el.dataset.col] = el.value; prefSet('sort_' + el.dataset.col, el.value); ui.stick = null; render(); },
   cuWhy: el => { ui.cuWhy = el.value; },
+  cuOwner: el => { if (!isJason()) return; ui.cuOwner = el.value; const sb0 = $('#mform .sb'), t0 = sb0 ? sb0.scrollTop : 0; cleanupModal(); const nb = $('#mform .sb'); if (nb) nb.scrollTop = t0; },
   cuSkip: el => { ui.cuSkipRem = el.checked; cleanupModal(); },
   cuAll: el => { document.querySelectorAll('#mform input[data-cu]').forEach(x => { x.checked = el.checked; }); },
   snooze: async el => { const id = el.dataset.id, k = S.tasks[id], v = el.value; el.value = ''; if (!k || !v || !canWrite) return; if (v === 'pick') { A.editTask({id}); return; }
