@@ -8783,6 +8783,8 @@ function journeyLibraryModal(){
 // ---------- actions ----------
 const A = {
   ndpCopy: d => { const id = d.id, auto = ndpAuto(id), push = !!d.push; if (!auto) return;
+    const acctAddr = auto['Service Address'] || '', ownAddr = (S.deals[id] || {}).ndpAddr || '';
+    if (ownAddr) auto['Service Address'] = ownAddr;   // this job's own service address, typed in here before
     if (push && !isDate((S.deals[id] || {}).serviceDate)) { toast('Set a service date on this opportunity first, so Paper Trail knows which day it goes on.', 'bad'); return; }
     const saved = prefGet('ndp-' + id, {}) || {};   // what you typed by hand last time for this opportunity (never card numbers)
     const kind = {'Additional Notes/Stairs/elevator': 'ta', 'How are they paying?': 'pay', 'Scheduled': 'date'};
@@ -8792,13 +8794,15 @@ const A = {
           return `<label class="msel-o msel-r"><input type="radio" name="n${i}" value="${esc(val)}"${on ? ' checked' : ''} data-change="ndpPay"><span>${esc(o)}</span></label>`; }).join('')}
           <input class="ndp-other" name="n${i}_o" value="${esc(other ? v : '')}" placeholder="How?" aria-label="Other way of paying" autocomplete="off"${other ? '' : ' hidden'}></div></div>`; }
       const box = k === 'ta' ? ta('n' + i, v, 2) : inp('n' + i, NDP_PHONES.has(col) ? phonePretty(v) : v, 'text', `autocomplete="off"${k === 'date' ? ' placeholder="e.g. 10/28"' : ''}${NDP_PHONES.has(col) ? ' data-phtext="1" inputmode="tel"' : ''}`);
-      return F(esc(col) + (col in auto && v ? ' <small class="ndp-auto">from Paper Trail</small>' : ''), box, k === 'ta' ? 'wide' : ''); };
+      return F(esc(col) + (col === 'Service Address' && ownAddr ? ' <small class="ndp-auto">saved for this job</small>' : col in auto && v ? ' <small class="ndp-auto">from Paper Trail</small>' : ''), box, k === 'ta' ? 'wide' : ''); };
     openModal(push ? 'Push to NDP' : 'Copy to NDP', `<p class="sub">${push ? `This goes on the <b>${esc(ndpTabName(S.deals[id].serviceDate))}</b> tab of the New Daily Purge spreadsheet. ` : ''}Everything Paper Trail knows is already filled in. Check it, change anything you need, add the rest, then ${push ? 'push' : 'copy'}. Empty boxes stay blank in the sheet.${push ? ' Card numbers are never sent.' : ''}</p>
       <div class="grid3 ndp">${NDP_COLS.map(field).join('')}</div>`, push ? 'Push to NDP' : 'Copy row', async f => {
         const vals = {}; NDP_COLS.forEach((col, i) => { vals[col] = f['n' + i] === '__other' ? (f['n' + i + '_o'] || '').trim() : f['n' + i] || ''; });
         const keep = {}; for (const col of NDP_COLS) if (!(col in auto) && col !== 'Credit card info' && vals[col]) keep[col] = vals[col]; prefSet('ndp-' + id, keep);
+        const addr = (vals['Service Address'] || '').trim(), want = addr && addr !== acctAddr ? addr : '';   // a changed address sticks to this opportunity
+        if (want !== ownAddr && canWrite) patch('deals', id, {ndpAddr: want});
         if (push) return await ndpPush(id, vals);
-        const row = ndpRow(id, vals); const done = () => toast('Copied for New Daily Purge. Click the Business Name/Client cell of an empty row and paste.');
+        const row = ndpRow(id, vals); const done = () => toast(`Copied for New Daily Purge${vals['Service Address'] ? ` (address: ${vals['Service Address'].trim()})` : ''}. Click the Business Name/Client cell of an empty row and paste.`);
         try { navigator.clipboard.writeText(row).then(done, () => { fallbackCopy(row); }); } catch { fallbackCopy(row); }
         return true; }, {wide: true}); },
   actDel: async (d, el) => {
