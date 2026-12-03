@@ -2800,12 +2800,16 @@ async function logAct(a){ return put('activities', uid(), {at: Date.now(), by: M
 
 // ---------- derived ----------
 const isSysAct = a => a.type === 'stage' || a.sys || (a.type === 'note' && /^(Quote \S+ marked |Started .+ for |Contract renewed|.+ replied, so .+ was )/.test(String(a.text || '')));
+// an email Outlook logged automatically (its id comes from the email) that isn't with one of the account's contacts: someone else at their company
+const emStray = a => { if (a.type !== 'email' || !a.emailId || !a.companyId || !/^em[0-9a-z]+$/.test(a.id || '')) return false;
+  const c = a.contactId && S.contacts[a.contactId]; if (!c) return true; const co = S.companies[a.companyId];
+  return c.companyId !== a.companyId && !(co && co.parentId && c.companyId === co.parentId) && !(S.companies[c.companyId] && S.companies[c.companyId].parentId === a.companyId); };
 const idx = () => idxMemo();
 const idxMemo = (() => { let v = -1, r = null; return () => { if (v !== DV || !r) { r = idxBuild(); v = DV; } return r; }; })();
 function idxBuild(){
   const by = {}; const g = id => by[id] ??= {contacts:[],deals:[],contracts:[],quotes:[],tasks:[],acts:[]};
   for (const c of ['contacts','deals','contracts','quotes','tasks']) for (const r of L(c)) if (r.companyId) g(r.companyId)[c].push(r);
-  const acts = L('activities').filter(a => !isSysAct(a)).sort((a,b) => (b.at||0) - (a.at||0));
+  const acts = L('activities').filter(a => !isSysAct(a) && !emStray(a)).sort((a,b) => (b.at||0) - (a.at||0));
   const lastAct = {};
   for (const a of acts) {
     if (a.companyId) g(a.companyId).acts.push(a);
@@ -4064,12 +4068,9 @@ function coTabs(id){
   return `<div class="tabs" role="tablist">${[['overview','Overview',0],['activity','Activity',n]].map(([k,l,c]) => `<button role="tab" aria-selected="${t===k}" class="${t===k?'on':''}" data-act="coTab" data-id="${id}" data-t="${k}">${l}${c ? `<span>${c}</span>` : ''}</button>`).join('')}</div>`;
 }
 function mailTargets(id){
-  const emails = [...new Set(gr(id).contacts.flatMap(ctAddrs))].slice(0, 10);
-  let dom = '';
-  const w = S.companies[id]?.website;
-  if (w) dom = w.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[\/?#:]/)[0];
-  if (!dom || !dom.includes('.') || GENERIC_MAIL.test(dom)) dom = emails.map(e => e.split('@')[1]).find(d => !GENERIC_MAIL.test(d)) || '';
-  return {emails, dom};
+  // only the email addresses of this account's own contacts (not everyone at their domain)
+  const emails = [...new Set(gr(id).contacts.flatMap(ctAddrs).map(e => String(e).trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+  return {emails, dom: ''};
 }
 function mailBar(id){
   if (noMail()) return '';
