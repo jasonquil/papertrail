@@ -2444,16 +2444,24 @@ async function ndpPush(id, vals){
   if (!isDate(d.serviceDate)) { toast('Set a service date on this opportunity first, so Paper Trail knows which day it goes on.', 'bad'); return false; }
   if (!GRAPH || !MCP || MCP !== GRAPH) { toast('Push to NDP works on the Paper Trail website with Outlook connected. Use Copy to NDP here.', 'bad'); return false; }
   const send = {}; NDP_COLS.slice(NDP_FROM).forEach(col => { if (NDP_HIDE.has(col) || col === 'Credit card info') return; const v = vals[col]; if (v) send[col] = NDP_PHONES.has(col) ? phonePretty(v) : v; });   // never the card number
-  const b = $('#mform [type=submit]'); if (b) { b.disabled = true; b.textContent = 'Pushing…'; }
+  if (NDP_BUSY.has(id)) { toast('This one is already being pushed. You\'ll get a message when it\'s done.'); return false; }
+  NDP_BUSY.add(id); toast(`Pushing to the ${ndpTabName(d.serviceDate)} tab in the background. You can keep working.`);
+  ndpPushRun(id, d, send, vals).finally(() => NDP_BUSY.delete(id));   // runs on its own, so the form can close right away
+  return true;
+}
+const NDP_BUSY = new Set();
+async function ndpPushRun(id, d, send, vals){
+  const nm = d.name || 'This job';
   let r; try { r = (await MCP.callTool(MS, 'ndp_push', {link: NDP_LINK, date: d.serviceDate, values: send})).payload; }
-  catch (e) { if (b) { b.disabled = false; b.textContent = 'Push to NDP'; }
-    toast(ndpPushErr(e, d.serviceDate), 'bad', e && e.code === 'files_consent' ? {label: 'Allow', fn: () => GRAPH.allowFiles().then(() => toast('Excel allowed. Click Push to NDP again.'), x => toast(x && x.code === 'approval_required' ? 'Your Microsoft account needs IT to approve this. Ask TJ to click Grant admin consent for the Paper Trail app.' : (x && x.message) || "Couldn't finish the Microsoft sign-in.", 'bad'))} : undefined); return false; }
+  catch (e) { const again = {label: 'Try again', fn: () => A.ndpCopy({id, push: 1})};
+    toast(`NDP push failed for ${nm}: ` + ndpPushErr(e, d.serviceDate), 'bad', e && e.code === 'files_consent' ? {label: 'Allow', fn: () => GRAPH.allowFiles().then(() => toast('Excel allowed. Click Push to NDP again.'), x => toast(x && x.code === 'approval_required' ? 'Your Microsoft account needs IT to approve this. Ask TJ to click Grant admin consent for the Paper Trail app.' : (x && x.message) || "Couldn't finish the Microsoft sign-in.", 'bad'))} : again); return false; }
+  d = S.deals[id] || d;
   const before = Array.isArray(d.ndpPushes) ? d.ndpPushes : [];
   await patch('deals', id, {ndpPushes: [...before, {date: d.serviceDate, sheet: r.sheet, row: r.row, at: Date.now(), by: ME.id || ''}]});
   logAct({type: 'note', text: `Pushed to the New Daily Purge sheet: ${r.sheet}, row ${r.row}`, companyId: d.companyId, dealId: id});
   if (before.length) { const p = before[before.length - 1];
-    toast(`Added to ${r.sheet}. This job was already pushed to ${p.sheet || ndpTabName(p.date)}${p.date === d.serviceDate ? ' before' : ''}. Tell Ops ${p.date === d.serviceDate ? 'there may be two rows for it' : 'the date changed so they can remove the old row'}.`, 'bad'); }
-  else toast(`Added to ${r.sheet}, row ${r.row}.`);
+    toast(`${nm} added to ${r.sheet}. This job was already pushed to ${p.sheet || ndpTabName(p.date)}${p.date === d.serviceDate ? ' before' : ''}. Tell Ops ${p.date === d.serviceDate ? 'there may be two rows for it' : 'the date changed so they can remove the old row'}.`, 'bad'); }
+  else toast(`${nm} added to NDP: ${r.sheet}, row ${r.row}.`);
   return true;
 }
 function ndpRow(dealId, vals){ const v = vals || ndpAuto(dealId); if (!v) return null; return NDP_COLS.slice(NDP_FROM).map(k => ndpCell(NDP_PHONES.has(k) ? phonePretty(v[k]) : v[k])).join('\t'); }
