@@ -789,6 +789,7 @@ canvas.confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:non
 .fm-d.out{color:var(--muted);opacity:.6}.fm-d.in{background:var(--accent-soft);border-radius:0}.fm-d.a,.fm-d.b{background:var(--accent);color:#fff;font-weight:700}.fm-d.a{border-radius:8px 0 0 8px}.fm-d.b{border-radius:0 8px 8px 0}.fm-d.a.b{border-radius:8px}.fm-d.now{text-decoration:underline;text-underline-offset:3px}
 .fm-hint{margin:6px 0 2px;font-size:.8rem;color:var(--muted)}.fltsent{font-size:.95rem;margin-right:4px}.fltsent b{font-weight:700}
 @media (max-width:560px){.fm-dr{grid-template-columns:1fr}.fm-pre{border-right:0;border-bottom:1px solid var(--line);flex-direction:row;flex-wrap:wrap;padding-bottom:6px;margin-bottom:6px}}
+.ctday{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}.ctday button{font:inherit;font-size:.8rem;font-weight:600;border:0;background:none;color:var(--muted);padding:3px 10px;cursor:pointer}.ctday button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg)}
 .ct-h{margin:4px 0 6px;font-size:.78rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;display:flex;align-items:center;gap:6px}.ct-h.won{color:var(--good)}.ct-h.lost{color:var(--bad);margin-top:14px}.ct-h .ic{width:14px;height:14px}.ct-h .sub{font-weight:600;letter-spacing:0}
 .ct-l{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.ct-r{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 6px;border-top:1px solid var(--line);cursor:pointer;border-radius:6px}.ct-r:hover{background:var(--surface-2)}
 .ct-r>div{display:flex;flex-direction:column;min-width:0}.ct-r small{color:var(--muted);font-size:.8rem}.ct-v{font-weight:700;color:var(--good);white-space:nowrap}
@@ -3545,16 +3546,22 @@ function todayBody(){
 }
 
 // what the team closed today: won at the top, lost (and closed still following up) at the bottom
+// Jason only: flip to yesterday's closings (on a Monday that's Friday through Sunday) to check everything got entered
+function ctRange(){ const t = today(); if (!(ui.ctY && isJason())) return {from: t, to: t, y: false};
+  const d = parseYmd(t), back = d.getDay() === 1 ? 3 : 1, f = new Date(d); f.setDate(d.getDate() - back); const y = new Date(d); y.setDate(d.getDate() - 1);
+  return {from: ymd(f), to: ymd(y), y: true, mon: back === 3}; }
 function closedTodayPanel(){
-  const t = today(), all = L('deals').filter(d => !isOpen(d) && d.closedAt === t && (!ui.mine || d.closedBy === ME.id || (!d.closedBy && d.ownerId === ME.id)));
+  const R = ctRange(), dayLbl = parseYmd(today()).getDay() === 1 ? 'Friday' : 'Yesterday';
+  const all = L('deals').filter(d => !isOpen(d) && isDate(d.closedAt) && d.closedAt >= R.from && d.closedAt <= R.to && (!ui.mine || d.closedBy === ME.id || (!d.closedBy && d.ownerId === ME.id)));
   const won = all.filter(isWon).sort((a, b) => (+b.value || 0) - (+a.value || 0)), lost = all.filter(d => !isWon(d)).sort((a, b) => (a.stage === 'following') - (b.stage === 'following'));
   const by = d => pname(d.closedBy || d.ownerId);
   const row = (d, w) => `<li class="ct-r" data-act="oppPage" data-id="${d.id}"><div><b>${esc(cname(d.companyId) || 'Opportunity')}</b><small>${esc(oppTypeName(d.name || d.type) || 'Opportunity')}${d.service ? ' · ' + esc(d.service) : ''}${!w && d.lostReason ? ' · ' + esc(d.lostReason) : ''}${!w && d.stage === 'following' ? ' · still following up' : ''}${by(d) ? ' · ' + esc(by(d)) : ''}</small></div>${w && +d.value ? `<span class="ct-v">$${(+d.value).toLocaleString()}</span>` : ''}</li>`;
   const n = (x, l) => ui.mine && x ? ` <span class="sub">${x}</span>` : '';
-  return `<section class="panel ctp"><div class="ph"><h3>What's closed today</h3></div>
+  const tog = isJason() ? `<div class="ctday" role="group" aria-label="Which day"><button data-act="ctDay" data-y="" aria-pressed="${!R.y}">Today</button><button data-act="ctDay" data-y="1" aria-pressed="${R.y}">${dayLbl}</button></div>` : '';
+  return `<section class="panel ctp"><div class="ph"><h3>${R.y ? (R.mon ? 'What closed Friday–Sunday' : 'What closed yesterday') : "What's closed today"}</h3>${tog}</div>
     ${all.length ? `${won.length ? `<p class="ct-h won">${ic('check')}Closed won${n(won.length)}</p><ul class="ct-l">${won.map(d => row(d, true)).join('')}</ul>` : ''}
       ${lost.length ? `<p class="ct-h lost">Closed lost${n(lost.length)}</p><ul class="ct-l">${lost.map(d => row(d, false)).join('')}</ul>` : ''}`
-    : `<p class="empty-s">Nothing closed yet today. Opportunities marked Closed Won or Closed Lost today show up here.</p>`}</section>`;
+    : R.y ? `<p class="empty-s">Nothing was closed ${R.mon ? 'Friday through Sunday' : 'yesterday'}${ui.mine ? ' by you' : ''}.</p>` : `<p class="empty-s">Nothing closed yet today. Opportunities marked Closed Won or Closed Lost today show up here.</p>`}</section>`;
 }
 // journey emails waiting for someone to review and send (auto-send ones aren't listed)
 function readyPanel(){
@@ -8799,6 +8806,7 @@ const A = {
     clearTimeout(el._t); const a = S.activities[d.id]; if (!a) return;
     if (await del('activities', d.id)) toast('Activity deleted. It\'s in Settings → Trash if you need it back.');
   },
+  ctDay: d => { ui.ctY = !!d.y; render(); },
   calNav: d => { calClose(); ui.calM = (ui.calM || 0) + (+d.d || 0); render(); },
   calToday: () => { calClose(); ui.calM = 0; render(); },
   calFold: () => { calClose(); prefSet('mcalOpen', !prefGet('mcalOpen', true)); render(); },
