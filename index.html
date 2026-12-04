@@ -2425,15 +2425,22 @@ const NDP_PHONES = new Set(['Contact Phone', 'Alternate phone number/onsite cont
 const NDP_LINK = 'https://netorgft3399158-my.sharepoint.com/:x:/g/personal/jason_allpointsprotects_com/IQBi70x7zI2kSopuTwaVyQyAAdRoqyKlKH6mx97DKChPK78?e=i4W2RY';
 const MONTHS_ = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 // tab names like "December 2 2026" or "December 8, 2026"
-function ndpTabYmd(name){ const m = /([a-z]+)\.?\s+(\d{1,2})\s*,?\s+(\d{4})/i.exec(String(name || '')); if (!m) return ''; const mo = MONTHS_.findIndex(x => x.startsWith(m[1].toLowerCase().slice(0, 3)));
-  return mo < 0 ? '' : `${m[3]}-${String(mo + 1).padStart(2, '0')}-${String(+m[2]).padStart(2, '0')}`; }
+// reads the date out of a tab's name: "December 9 2026", "Dec 9th, 2026", "Wed Dec 9", "12/9/26", "12-9", "12.09.2026"...
+// with no year in the name, the year of the day being pushed is used
+function ndpTabYmd(name, yr){
+  const t = String(name || '').toLowerCase(), out = (y, mo, d) => { y = +y || +yr || new Date().getFullYear(); if (y < 100) y += 2000; mo = +mo; d = +d;
+    return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : ''; };
+  const re = /([a-z]{3,})\.?\s*(\d{1,2})(?:st|nd|rd|th)?(?!\d)(?:\s*,?\s*'?(\d{4}|\d{2})(?!\d))?/g; let m;
+  while ((m = re.exec(t))) { const mo = MONTHS_.findIndex(x => x.startsWith(m[1]) || (m[1] === 'sept' && x === 'september')); if (mo >= 0) { const r = out(m[3], mo + 1, m[2]); if (r) return r; } }
+  const n = /(?<!\d)(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\s*[\/\-.]\s*(\d{4}|\d{2}))?(?!\d)/.exec(t);
+  return n ? out(n[3], n[1], n[2]) : ''; }
 const ndpTabName = ymd => { const d = parseYmd(ymd); return `${d.toLocaleDateString('en-US', {month: 'long'})} ${d.getDate()} ${d.getFullYear()}`; };
 const colNum = s => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 const colName = n => { let s = ''; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
 const ndpPushBtn = id => canWrite ? `<button class="btn sm" data-act="ndpCopy" data-id="${id}" data-push="1" title="Adds this job to its day's tab in the New Daily Purge spreadsheet">${ic('up')}Push to NDP</button>` : '';
 function ndpPushErr(e, date){
   const c = e && e.code;
-  if (c === 'ndp_no_tab') return `There's no tab for ${ndpTabName(date)} in the NDP spreadsheet yet. Make that tab, then push again.`;
+  if (c === 'ndp_no_tab') return `Couldn't find a tab for ${ndpTabName(date)} in the NDP spreadsheet.${e.tabs && e.tabs.length ? ` Tabs it sees: ${e.tabs.join(', ')}.` : ''} If the tab is there, send Jason this message.`;
   if (c === 'ndp_no_header') return `The ${ndpTabName(date)} tab doesn't have its header row (Business Name/Client…) yet. Add the headers, then push again.`;
   if (c === 'files_consent') return 'Microsoft needs your OK, once, for Paper Trail to add rows to Excel. Click Allow, sign in, accept, then push again.';
   if (c === 'files_denied' || c === 'ndp_missing') return "Couldn't open the NDP spreadsheet. Make sure it's shared with you with edit access.";
@@ -6126,8 +6133,8 @@ function makeGraph(cfg){
       const it = await fapi(`/shares/${enc}/driveItem?$select=id,name,parentReference`);
       const base = `/drives/${encodeURIComponent(it.parentReference.driveId)}/items/${encodeURIComponent(it.id)}/workbook`;
       const ws = (await fapi(`${base}/worksheets?$select=id,name`)).value || [];
-      const sh = ws.find(w => ndpTabYmd(w.name) === i.date);
-      if (!sh) throw err('ndp_no_tab', 'No tab for that day.');
+      const sh = ws.find(w => ndpTabYmd(w.name, i.date.slice(0, 4)) === i.date);
+      if (!sh) throw err('ndp_no_tab', 'No tab for that day.', {tabs: ws.map(w => w.name).slice(-8)});
       const sid = encodeURIComponent(sh.id);
       const ur = await fapi(`${base}/worksheets/${sid}/usedRange(valuesOnly=true)?$select=address,values`);
       const m = /!?\$?([A-Z]+)\$?(\d+)/.exec(String(ur.address || '').split('!').pop() || ''); const c0 = m ? colNum(m[1]) : 1, r0 = m ? +m[2] : 1;
