@@ -1698,6 +1698,8 @@ html[data-look="inlet"] .mcal{display:none}
 .ndp-pay{align-items:center}
 .ndp-pay .ndp-other{width:200px;height:36px}
 .ndp-pay .ndp-other[hidden]{display:none}
+.ndp-card{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.ndp-card[hidden]{display:none}.ndp-card .ndp-card-note{grid-column:1/-1;margin:0}
+@media (max-width:640px){.ndp-card{grid-template-columns:1fr 1fr}}
 </style>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
@@ -2418,6 +2420,16 @@ const NDP_HIDE = new Set(['Scheduled', 'WINDOW', 'EMAILED', 'Credit card info', 
 // the copied row starts at Business Name/Client: put the cursor in that cell of the sheet and paste
 const NDP_FROM = NDP_COLS.indexOf('Business Name/Client');
 const NDP_PAY = ['Credit card', 'Check', 'Cash', 'Invoice', 'Card on file'];
+// card entry for NDP: typed in the window, sent with the copy or push, never saved anywhere in Paper Trail
+const ccAmex = d => /^3[47]/.test(d), ccDiners = d => /^3(0[0-5]|[68])/.test(d);
+const ccFmt = v => { const d = String(v || '').replace(/\D/g, '').slice(0, ccAmex(String(v).replace(/\D/g, '')) ? 15 : 19);
+  if (ccAmex(d) || (ccDiners(d) && d.length <= 14)) return [d.slice(0, 4), d.slice(4, 10), d.slice(10)].filter(Boolean).join(' ');   // 4-6-5 (Amex), 4-6-4 (Diners)
+  return d.replace(/(\d{4})(?=\d)/g, '$1 '); };
+const ccLuhn = d => { let s = 0; for (let i = 0; i < d.length; i++) { let n = +d[d.length - 1 - i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } s += n; } return d.length > 0 && s % 10 === 0; };
+// reformat as typed, keeping the cursor after the same digit
+const ccReformat = (el, fmt) => { const pos = el.selectionStart ?? el.value.length, before = el.value.slice(0, pos).replace(/\D/g, '').length, out = fmt(el.value);
+  if (out === el.value) return; el.value = out; let n = 0, i = 0; while (i < out.length && n < before) { if (/\d/.test(out[i])) n++; i++; } try { el.setSelectionRange(i, i); } catch {} };
+const ccExpFmt = v => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 1 && +d > 1) d = '0' + d; d = d.slice(0, 4); return d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; };
 const ndpCell = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
 // one row in the sheet's column order, tab-separated so Excel spreads it across
 const NDP_PHONES = new Set(['Contact Phone', 'Alternate phone number/onsite contact']);
@@ -2452,7 +2464,7 @@ async function ndpPush(id, vals){
   const d = S.deals[id]; if (!d) return false;
   if (!isDate(d.serviceDate)) { toast('Set a service date on this opportunity first, so Paper Trail knows which day it goes on.', 'bad'); return false; }
   if (!GRAPH || !MCP || MCP !== GRAPH) { toast('Push to NDP works on the Paper Trail website with Outlook connected. Use Copy to NDP here.', 'bad'); return false; }
-  const send = {}; NDP_COLS.slice(NDP_FROM).forEach(col => { if (NDP_HIDE.has(col) || col === 'Credit card info') return; const v = vals[col]; if (v) send[col] = NDP_PHONES.has(col) ? phonePretty(v) : v; });   // never the card number
+  const send = {}; NDP_COLS.slice(NDP_FROM).forEach(col => { if (NDP_HIDE.has(col) && col !== 'Credit card info') return; const v = vals[col]; if (v) send[col] = NDP_PHONES.has(col) ? phonePretty(v) : v; });   // never the card number
   if (NDP_BUSY.has(id)) { toast('This one is already being pushed. You\'ll get a message when it\'s done.'); return false; }
   NDP_BUSY.add(id); toast(`Pushing to the ${ndpTabName(d.serviceDate)} tab in the background. You can keep working.`);
   ndpPushRun(id, d, send, vals).finally(() => NDP_BUSY.delete(id));   // runs on its own, so the form can close right away
@@ -8824,17 +8836,35 @@ const A = {
     if (ownAddr) auto['Service Address'] = ownAddr;   // this job's own service address, typed in here before
     if (push && !isDate((S.deals[id] || {}).serviceDate)) { toast('Set a service date on this opportunity first, so Paper Trail knows which day it goes on.', 'bad'); return; }
     const saved = prefGet('ndp-' + id, {}) || {};   // what you typed by hand last time for this opportunity (never card numbers)
+    const ndpZip = String((S.companies[(S.deals[id] || {}).companyId] || {}).zip || '').trim();
     const kind = {'Additional Notes/Stairs/elevator': 'ta', 'How are they paying?': 'pay', 'Scheduled': 'date'};
     const field = (col, i) => { if (NDP_HIDE.has(col)) return ''; const v = col in auto ? auto[col] : (col === 'Credit card info' ? '' : saved[col] || ''); const k = kind[col];
       if (k === 'pay') { const other = v && !NDP_PAY.includes(v);   // choice buttons, plus Other… with its own box
         return `<div class="f wide" role="radiogroup" aria-label="${esc(col)}"><span>${esc(col)}</span><div class="msel ndp-pay">${[...NDP_PAY, 'Other…'].map(o => { const val = o === 'Other…' ? '__other' : o, on = o === 'Other…' ? other : v === o;
           return `<label class="msel-o msel-r"><input type="radio" name="n${i}" value="${esc(val)}"${on ? ' checked' : ''} data-change="ndpPay"><span>${esc(o)}</span></label>`; }).join('')}
-          <input class="ndp-other" name="n${i}_o" value="${esc(other ? v : '')}" placeholder="How?" aria-label="Other way of paying" autocomplete="off"${other ? '' : ' hidden'}></div></div>`; }
+          <input class="ndp-other" name="n${i}_o" value="${esc(other ? v : '')}" placeholder="How?" aria-label="Other way of paying" autocomplete="off"${other ? '' : ' hidden'}></div>
+          <div class="ndp-card" id="ndpCard"${v === 'Credit card' ? '' : ' hidden'}>
+            <label class="f"><span>Card number</span><input name="cc_num" type="text" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore data-input="ccNum"></label>
+            <label class="f"><span>Exp.</span><input name="cc_exp" type="text" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore placeholder="MM/YY" maxlength="5" data-input="ccExp"></label>
+            <label class="f"><span>CVV</span><input name="cc_cvv" type="text" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="4" data-input="ccCvv"></label>
+            <label class="f"><span>Billing ZIP</span><input name="cc_zip" type="text" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="10" value="${esc(ndpZip)}"></label>
+            <p class="sub ndp-card-note">Goes into the sheet's Credit card info column. Paper Trail doesn't keep it: close this window and it's gone.</p></div></div>`; }
       const box = k === 'ta' ? ta('n' + i, v, 2) : inp('n' + i, NDP_PHONES.has(col) ? phonePretty(v) : v, 'text', `autocomplete="off"${k === 'date' ? ' placeholder="e.g. 10/28"' : ''}${NDP_PHONES.has(col) ? ' data-phtext="1" inputmode="tel"' : ''}`);
       return F(esc(col) + (col === 'Service Address' && ownAddr ? ' <small class="ndp-auto">saved for this job</small>' : col in auto && v ? ' <small class="ndp-auto">from Paper Trail</small>' : ''), box, k === 'ta' ? 'wide' : ''); };
-    openModal(push ? 'Push to NDP' : 'Copy to NDP', `<p class="sub">${push ? `This goes on the <b>${esc(ndpTabName(S.deals[id].serviceDate))}</b> tab of the New Daily Purge spreadsheet. ` : ''}Everything Paper Trail knows is already filled in. Check it, change anything you need, add the rest, then ${push ? 'push' : 'copy'}. Empty boxes stay blank in the sheet.${push ? ' Card numbers are never sent.' : ''}</p>
+    openModal(push ? 'Push to NDP' : 'Copy to NDP', `<p class="sub">${push ? `This goes on the <b>${esc(ndpTabName(S.deals[id].serviceDate))}</b> tab of the New Daily Purge spreadsheet. ` : ''}Everything Paper Trail knows is already filled in. Check it, change anything you need, add the rest, then ${push ? 'push' : 'copy'}. Empty boxes stay blank in the sheet.</p>
       <div class="grid3 ndp">${NDP_COLS.map(field).join('')}</div>`, push ? 'Push to NDP' : 'Copy row', async f => {
         const vals = {}; NDP_COLS.forEach((col, i) => { vals[col] = f['n' + i] === '__other' ? (f['n' + i + '_o'] || '').trim() : f['n' + i] || ''; });
+        vals['Credit card info'] = '';
+        if (vals['How are they paying?'] === 'Credit card') {   // card details: checked here, then only in the clipboard or the push
+          const num = String(f.cc_num || '').replace(/\D/g, ''), exp = String(f.cc_exp || '').trim(), cvv = String(f.cc_cvv || '').replace(/\D/g, ''), zip = String(f.cc_zip || '').trim();
+          if (num) {
+            const amex = ccAmex(num), okLen = amex ? num.length === 15 : num.length >= 13 && num.length <= 19;
+            if (!okLen || !ccLuhn(num)) { toast("That card number doesn't look right. Check it and try again.", 'bad'); $('#mform [name=cc_num]')?.focus(); return false; }
+            const em = /^(\d{2})\/(\d{2})$/.exec(exp); if (exp && (!em || +em[1] < 1 || +em[1] > 12)) { toast('Enter the expiration as MM/YY.', 'bad'); $('#mform [name=cc_exp]')?.focus(); return false; }
+            if (cvv && cvv.length !== (amex ? 4 : 3)) { toast(`The CVV should be ${amex ? 4 : 3} digits${amex ? ' on an Amex' : ''}.`, 'bad'); $('#mform [name=cc_cvv]')?.focus(); return false; }
+            vals['Credit card info'] = [ccFmt(num), exp && 'Exp ' + exp, cvv && 'CVV ' + cvv, zip && 'ZIP ' + zip].filter(Boolean).join(' · ');
+          }
+        }
         const keep = {}; for (const col of NDP_COLS) if (!(col in auto) && col !== 'Credit card info' && vals[col]) keep[col] = vals[col]; prefSet('ndp-' + id, keep);
         const addr = (vals['Service Address'] || '').trim(), want = addr && addr !== acctAddr ? addr : '';   // a changed address sticks to this opportunity
         if (want !== ownAddr && canWrite) patch('deals', id, {ndpAddr: want});
@@ -9282,6 +9312,8 @@ const CHANGE = {
   rteColor: el => rteExec(el.dataset.t, el.dataset.k, el.value),
   rteField: el => { const k = el.value; el.value = ''; if (!k) return; rteFocus(el.dataset.t); document.execCommand('insertText', false, '{' + k + '}'); },
   revDraw: () => { if (revCountModal.redraw) revCountModal.redraw(); },
+  ccNum: (el, e) => { if (e && /^delete/.test(e.inputType || '')) return; ccReformat(el, ccFmt); }, ccExp: (el, e) => { if (e && /^delete/.test(e.inputType || '')) return; ccReformat(el, ccExpFmt); },
+  ccCvv: el => { const d = el.value.replace(/\D/g, '').slice(0, ccAmex($('#mform [name=cc_num]')?.value.replace(/\D/g, '') || '') ? 4 : 3); if (d !== el.value) el.value = d; },
   tplQ: el => { const q = norm(el.value); document.querySelectorAll('#tplList li').forEach(li => { li.hidden = !!q && !li.dataset.q.includes(q); }); },
   jsxCt: el => { if (ui.js.custom && ui.js.ct !== el.value) { ui.js.custom = null; ui.js.exp = null; toast('Your edits were for the other contact, so the emails are back to the journey wording.'); } ui.js.ct = el.value; jsxPaint(); },
   jsxSubj: el => jsxCustomize(+el.dataset.i, 'subject', el.value),
@@ -9331,7 +9363,8 @@ const CHANGE = {
       const auto = s_.dataset.auto === '1';
       if (!s_.value || auto) { const v = fill[k] || ''; if (s_.tagName === 'SELECT') s_.value = [...s_.options].some(op => op.value === v) ? v : ''; else mselSet(s_.closest('.msel'), v); s_.dataset.auto = s_.value ? '1' : ''; } } feeWrap(); },
   dfSvcPick: el => { el.dataset.auto = ''; if (el.name === 'service') feeWrap(); },
-  ndpPay: el => { const box = el.closest('.ndp-pay'), o = box && box.querySelector('.ndp-other'); if (!o) return; const other = el.value === '__other' && el.checked; o.hidden = !other; if (other) o.focus(); },
+  ndpPay: el => { const box = el.closest('.ndp-pay'), o = box && box.querySelector('.ndp-other'); const cc = $('#ndpCard'); if (cc) { cc.hidden = !(el.value === 'Credit card' && el.checked); if (!cc.hidden) cc.querySelector('[name=cc_num]')?.focus(); }
+    if (!o) return; const other = el.value === '__other' && el.checked; o.hidden = !other; if (other) o.focus(); },
   hdPick: async el => { const v = el.value; if (!v) return; if (await patch('deals', el.dataset.id, {hdwdTpl: v === '-' ? '' : v})) toast(v === '-' ? 'Going by the ZIP again' : `Region set: ${hdwdTpls().find(t => t.id === v)?.name || ''}`); },
   promoPick: async el => { const id = el.dataset.id; if (!S.deals[id]) return; if (await patch('deals', id, {promo: el.checked ? 'Yes' : ''})) toast(el.checked ? 'Marked as a promo' : 'Promo removed'); },
   mselPick: el => { const box = el.closest('.msel'), h = box && box.querySelector('input[type=hidden]'); if (!h) return; const picked = [...box.querySelectorAll('input[type=checkbox]:checked')].map(c => c.value); h.value = box.dataset.fees ? feeJoin(picked) : svcJoin(picked); elecBox(box); feeBox(box);
@@ -9510,7 +9543,7 @@ document.addEventListener('input', e => {
   if (el.type === 'tel' && !(e.inputType || '').startsWith('delete')) { phoneInput(el); }
   // Copy to NDP's phone boxes: format as you type while it's only a number; a name or note typed in is left alone (and its number formatted when you leave the box)
   else if (el.dataset && el.dataset.phtext && /^[\d\s().+-]*$/.test(el.value) && !(e.inputType || '').startsWith('delete')) { phoneInput(el); }
-  if (el.dataset.input) { CHANGE[el.dataset.input]?.(el); return; }
+  if (el.dataset.input) { CHANGE[el.dataset.input]?.(el, e); return; }
   if (el.id === 'tplBody') { updTplPrev(); return; }
   if (el.id === 'dCc' || el.id === 'dBcc') { acShow(el); return; }
   if (el.id === 'jsIn' || el.id === 'jsDate') { jsPreview(); return; }
