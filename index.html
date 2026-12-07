@@ -3539,7 +3539,7 @@ function todayBody(){
   const rstat = route ? (() => { const g = k => tasks.filter(x => remGrp(x) === k).length; return `<div class="routestat"><div class="late"><b>${g('past')}</b><span>late</span></div><div class="due"><b>${g('today')}</b><span>due today</span></div><div><b>${deals.length}</b><span>open deals</span></div></div>`; })() : '';
   const fresh = FISH ? L('deals').filter(d => (d.createdAt || 0) >= Date.now() - 7 * 864e5).length : 0;
   return nudge + setupBanner() + head(`${greet}${first ? ', ' + esc(first) : ''}`, new Date().toLocaleDateString(undefined, {weekday:'long', month:'long', day:'numeric'}) + (FISH ? ` · ${fresh ? `Fresh catch: ${fresh} new ${fresh === 1 ? 'inquiry' : 'inquiries'} this week` : 'Lines in the water'}` : ''), todaySeg() + addBtn('Account','newCompany') + addBtn('Opportunity','newDeal'))
-  + (nothing ? `<section class="panel">${emptyState('Your CRM is ready', 'Add your first account by hand, or bring your data over from your current CRM in Settings → Import.', `<button class="btn pri" data-act="newCompany">${ic('plus')}Add an account</button>`)}</section>` : '')
+  + (nothing ? `<section class="panel">${emptyState('Your CRM is ready', 'Add your first account by hand, or bring accounts in from a spreadsheet in Settings → Import.', `<button class="btn pri" data-act="newCompany">${ic('plus')}Add an account</button>`)}</section>` : '')
   + rstat + `<div class="cols2">
     <div class="stack">${closedTodayPanel()}${weekPanel()}${readyPanel()}
     <section class="panel"><div class="ph"><h3>Needs attention</h3>${ui.mine || !items.length ? `<span class="chip ${items.length?'warn':'good'}">${items.length || 'All clear'}</span>` : ''}</div>
@@ -3923,7 +3923,7 @@ V.companies = () => {
   ui.lastRows = {...(ui.lastRows || {}), companies: rows};
   return head('Accounts', !ui.mine ? '' : fltActive('companies').length || ui.q ? `${rows.length.toLocaleString()} of ${total.toLocaleString()} accounts` : `${total.toLocaleString()} account${total===1?'':'s'}`, searchBox('Search accounts') + tagFilterSel() + sortSel('companies') + fltBtn('companies') + savedSel('companies') + mineSeg() + dlBtn('companies') + (canWrite && total ? `<button class="btn${ui.coPicking ? ' on' : ''}" data-act="jbMode" aria-pressed="${!!ui.coPicking}">${ic('route')}Journey Starter</button>` : '') + addBtn('Account','newCompany'))
   + (canWrite && ui.coPicking && total ? jbBar() : '')
-  + (!total ? `<section class="panel">${emptyState('No accounts yet', 'Accounts are the businesses you serve: law firms, medical offices, banks. Add one now, or import from your current CRM in Settings.', `<button class="btn pri" data-act="newCompany">${ic('plus')}Add an account</button>`)}</section>`
+  + (!total ? `<section class="panel">${emptyState('No accounts yet', 'Accounts are the businesses you serve: law firms, medical offices, banks. Add one now, or import them from a spreadsheet in Settings.', `<button class="btn pri" data-act="newCompany">${ic('plus')}Add an account</button>`)}</section>`
   : `<div class="tbl"><table><thead><tr>${jbOn() ? `<th class="co-ck"><label><input type="checkbox" data-change="jbAll"${pg('companies', rows).length && pg('companies', rows).every(c => jbSel().has(c.id)) ? ' checked' : ''} aria-label="Pick every account on this page"></label></th>` : ''}<th>Acct #</th><th>Account</th><th>Location</th><th>Owner</th><th class="r">Open opportunities</th><th>Contract ends</th></tr></thead><tbody>${pg('companies', rows).map(c => {
       const g = gr(c.id); const od = g.deals.filter(d => isOpen(d) && isReal(d)); const ac = g.contracts.filter(x => (x.status||'active') === 'active' && isDate(x.end)).sort((a,b) => a.end < b.end ? -1 : 1)[0];
       const lt = X.lastAct[c.id];
@@ -5683,7 +5683,7 @@ async function spImport(form){
 const imp = {type:'accounts', headers:[], rows:[], map:{}, name:'', spiro:null, plan:null};
 function importModal(){
   imp.headers = []; imp.rows = []; imp.map = {}; imp.name = ''; imp.spiro = null; imp.plan = null;
-  openModal('Import from current CRM or a spreadsheet', `<p class="sub"><b>From your current CRM:</b> export Companies, Contacts and Opportunities as CSV files and choose all three at once. Paper Trail recognizes them and links everything for you.</p><p class="sub"><b>Another spreadsheet:</b> choose one file at a time. Import accounts first, then contacts, then opportunities. Every contact and opportunity needs an account name, so rows without one are skipped. Matching accounts and contacts are updated instead of duplicated.</p><p class="sub"><b>Reminders:</b> pick Reminders below. Each one goes on the account (or the contact's account) named in the file, assigned to you unless the file says otherwise.</p>
+  openModal('Import from a spreadsheet', `<p class="sub"><b>Spreadsheets:</b> choose one file at a time. Import accounts first, then contacts, then opportunities. Every contact and opportunity needs an account name, so rows without one are skipped. Matching accounts and contacts are updated instead of duplicated.</p><p class="sub"><b>Reminders:</b> pick Reminders below. Each one goes on the account (or the contact's account) named in the file, assigned to you unless the file says otherwise.</p>
     <div class="grid2">${F('What is in this file?', `<select id="impType" data-change="impType">${Object.entries(IMPORT).map(([k,v]) => `<option value="${k}">${v.label}</option>`).join('')}</select>`)}
     ${F('CSV file(s)', `<input type="file" id="impFile" accept=".csv,text/csv" multiple data-change="impFile">`)}</div>
     <div id="impBody"></div>`, 'Import', runImport, {wide: true});
@@ -6002,10 +6002,9 @@ function settingsModal(){
       TAGS_ON ? row('tag', 'Tags', 'Rename, merge or delete account tags, or suggest tags from history.', btn('tags', 'Manage')) : '',
       isJason() && canWrite ? row('spark', 'Mark businesses', 'Marks accounts with a business word in the name (LLC, Dental, Law…) as Business. Only you see this.', btn('bizSure', 'Review')) : '']],
     ['data', 'Data', 'down', 'Move records in and out of Paper Trail.', [
-      canWrite && adm ? row('up', 'Import', 'Bring in accounts, contacts, opportunities or reminders from your current CRM or any CSV.', btn('import', 'Import CSV')) : '',
+      canWrite && adm ? row('up', 'Import', 'Bring in accounts, contacts, opportunities or reminders from a CSV spreadsheet.', btn('import', 'Import CSV')) : '',
       row('down', 'Export', 'Download every account and contact as a CSV for Excel.', btn('export', 'Export CSV')),
       canWrite ? row('users', 'Find duplicates', 'Spot look-alike accounts and contacts and merge them.', btn('dupFind', 'Find')) : '',
-      canWrite && adm ? row('edit', 'Clean up imported data', 'Fix names your current CRM saved oddly (stray quotes and symbols, email addresses or phone numbers as names) and clear its automatic close dates.', btn('nameClean', 'Review')) : '',
       adm ? row('doc', 'Backup', `Download a full backup, or restore from one.${backupAge() == null ? '' : ` Last backup: ${backupAge() === 0 ? 'today' : backupAge() + ' days ago'}.`}`, `<span class="sa-b"><button type="button" class="btn pri" data-act="backup">Back up</button><button type="button" class="btn" data-act="restore">Restore</button></span>`) : '',
       DRIVE_BACKUP && SUPA && !DEMO && adm ? drvRow() : '']],
     ['admin', 'Admin', 'chart', 'Only Admins see this section.', adm ? [
@@ -7658,12 +7657,35 @@ async function draftGo(){
   const b = $('#dGo'); if (b) { b.disabled = false; b.lastChild.textContent = 'Write again'; }
   draftCtl = null;
 }
+// Jason only: change "Over 500 5-star Google reviews" (and its other wordings) to a new number in every saved template and journey email
+const revRe = from => new RegExp(`\\b${from}(\\+?)(?=\\s*(?:(?:5|five)[\\s-]*stars?\\b|google\\s+reviews?\\b))`, 'gi');
+function revScan(from){
+  const re = revRe(from), hit = v => typeof v === 'string' && (re.lastIndex = 0, re.test(v)), out = [];
+  for (const [id, t] of Object.entries(S.templates || {})) if (!t.deleted && (hit(t.body) || hit(t.subject))) out.push({col: 'templates', id, name: t.name || 'Template', n: ((t.body || '') + ' ' + (t.subject || '')).match(revRe(from)).length});
+  for (const [id, j] of Object.entries(S.journeys || {})) (j.steps || []).forEach((st, i) => { if (hit(st.body) || hit(st.subject)) out.push({col: 'journeys', id, i, name: `${j.name || 'Journey'} · email ${i + 1}`, n: ((st.body || '') + ' ' + (st.subject || '')).match(revRe(from)).length}); });
+  return out;
+}
+function revCountModal(){
+  const draw = () => { const f = String($('#mform [name=from]')?.value || '').replace(/\D/g, ''), list = f ? revScan(f) : [], box = $('#revList'); if (!box) return;
+    box.innerHTML = !f ? '' : list.length ? `<p class="sub">Found in ${list.length} place${list.length === 1 ? '' : 's'}:</p><ul class="hits">${list.map(x => `<li><span>${esc(x.name)}</span></li>`).join('')}</ul>` : `<p class="sub">No templates or journey emails mention ${esc(f)} reviews.</p>`; };
+  openModal('Update review count', `<p class="sub">Changes the number of Google reviews everywhere it's written in your templates and journey emails, like “Over 500 5-star Google reviews” or “500+ 5-Star Google Reviews”. Other numbers and prices aren't touched.</p>
+    <div class="grid2">${F('Change', inp('from', '500', 'text', 'inputmode="numeric" data-input="revDraw"'))}${F('To', inp('to', '600', 'text', 'inputmode="numeric" required'))}</div><div id="revList"></div>`, 'Update', async f => {
+    const from = String(f.from || '').replace(/\D/g, ''), to = String(f.to || '').replace(/\D/g, '');
+    if (!from || !to || from === to) { toast('Enter the old and new number.', 'bad'); return false; }
+    const list = revScan(from); if (!list.length) { toast(`Nothing mentions ${from} reviews.`, 'bad'); return false; }
+    const sw = v => typeof v === 'string' ? v.replace(revRe(from), `${to}$1`) : v, undo = [];
+    for (const id of [...new Set(list.filter(x => x.col === 'templates').map(x => x.id))]) { const t = S.templates[id]; undo.push(['templates', id, {body: t.body, subject: t.subject}]); await patch('templates', id, {body: sw(t.body), subject: sw(t.subject)}); }
+    for (const id of [...new Set(list.filter(x => x.col === 'journeys').map(x => x.id))]) { const j = S.journeys[id]; undo.push(['journeys', id, {steps: j.steps}]); await patch('journeys', id, {steps: (j.steps || []).map(st => ({...st, body: sw(st.body), subject: sw(st.subject)}))}); }
+    revCountModal.redraw = null;
+    toast(`Changed ${from} to ${to} in ${list.length} place${list.length === 1 ? '' : 's'}`, 'ok', {label: 'Undo', fn: async () => { for (const [c, id, v] of undo) await patch(c, id, v); toast('Put back'); }});
+    return true;
+  });
+  revCountModal.redraw = draw; draw();
+}
 function tplManageModal(){
   const list = templates();
-  const sp = list.filter(t => t.src === 'spiro').length, spOld = list.filter(t => t.src === 'spiro' && !t.edited && (t.spv || 1) < SPIRO_TPL_VER).length;
   openModal('Email templates', `<p class="sub">Templates are shared with your team. Words in curly braces, like {first_name}, fill in from the account when you use the template.</p>
-    ${canWrite && (sp < SPIRO_TPL_COUNT || spOld) ? `<div class="banner" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>${spOld ? `<b>Updated versions of the templates from your current CRM are ready.</b> Bold section headings and bulleted lists throughout, no sign-off since your signature is added when you send, and wording fixes (HIPAA spelling, “30+ years” throughout). This replaces the ${spOld} earlier versions. Templates you've edited yourself are left alone.` : `<b>Your ${SPIRO_TPL_COUNT} templates from your current CRM are ready to add.</b> Formatted, with names swapped for fill-in fields and the pasted signatures removed (Paper Trail adds yours).${sp ? ` ${sp} are already here; the rest will be added.` : ''}`}</span><button type="button" class="btn pri" data-act="spiroImport" id="spiroBtn">${ic('down')}${spOld ? 'Update templates' : 'Add these templates'}</button></div>` : ''}
-    <div class="tpl-top">${list.length > 5 ? `<label class="search">${ic('search')}<input type="search" placeholder="Search ${list.length} templates" data-input="tplQ" aria-label="Search templates"></label>` : ''}${canWrite ? `<button type="button" class="btn pri" data-act="tplEdit">${ic('plus')}New template</button>` : ''}</div>
+    <div class="tpl-top">${list.length > 5 ? `<label class="search">${ic('search')}<input type="search" placeholder="Search ${list.length} templates" data-input="tplQ" aria-label="Search templates"></label>` : ''}${canWrite && isJason() ? `<button type="button" class="btn" data-act="revCount" title="Change the number of Google reviews in every template and journey email. Only you see this.">Update review count</button>` : ''}${canWrite ? `<button type="button" class="btn pri" data-act="tplEdit">${ic('plus')}New template</button>` : ''}</div>
     <ul class="hits tpl-rows" id="tplList">${list.map(t => `<li data-q="${esc(norm(t.name + ' ' + (t.subject || '')))}"><span${canWrite ? ` class="tpl-open" data-act="tplEdit" data-id="${t.id}" title="Edit"` : ''}><b>${esc(t.name)}</b>${t.subject ? ` <span class="sub">${esc(t.subject)}</span>` : ''}</span>${canWrite ? `<span class="tpl-btns"><button type="button" class="btn sm" data-act="tplEdit" data-id="${t.id}">${ic('edit')}Edit</button><button type="button" class="btn sm ghost" data-act="tplDup" data-id="${t.id}" title="Make a copy to change">${ic('copy')}Copy</button><button type="button" class="icon-btn" data-act="tplDel" data-id="${t.id}" aria-label="Delete ${esc(t.name)}" title="Delete">${ic('trash')}</button></span>` : ''}</li>`).join('')}</ul>`, null);
 }
 const SPIRO_TPL_COUNT = 101, SPIRO_TPL_VER = 6;
@@ -9198,6 +9220,7 @@ const A = {
   outlookDraft: () => outlookDraft(),
   copySubj: () => { const v = $('#draftSubj')?.value; if (v) copyText(v); },
   tplManage: () => tplManageModal(),
+  revCount: () => revCountModal(),
   rte: d => rteExec(d.t, d.cmd),
   rteSrc: (d, el) => { const ed = document.getElementById(d.t), src = document.getElementById(d.t + 'Src'); if (!ed || !src) return; const on = src.hidden; if (on) { src.value = ed.innerHTML; } else { ed.innerHTML = cleanHtml(src.value); } src.hidden = !on; ed.hidden = on; el.setAttribute('aria-pressed', on); el.classList.toggle('on', on); el.closest('.rte-bar').classList.toggle('src', on); },
   spiroImport: () => spiroImport(),
@@ -9258,6 +9281,7 @@ const CHANGE = {
   rteFont: el => { const v = el.value; el.value = ''; if (v) rteExec(el.dataset.t, 'fontName', v); },
   rteColor: el => rteExec(el.dataset.t, el.dataset.k, el.value),
   rteField: el => { const k = el.value; el.value = ''; if (!k) return; rteFocus(el.dataset.t); document.execCommand('insertText', false, '{' + k + '}'); },
+  revDraw: () => { if (revCountModal.redraw) revCountModal.redraw(); },
   tplQ: el => { const q = norm(el.value); document.querySelectorAll('#tplList li').forEach(li => { li.hidden = !!q && !li.dataset.q.includes(q); }); },
   jsxCt: el => { if (ui.js.custom && ui.js.ct !== el.value) { ui.js.custom = null; ui.js.exp = null; toast('Your edits were for the other contact, so the emails are back to the journey wording.'); } ui.js.ct = el.value; jsxPaint(); },
   jsxSubj: el => jsxCustomize(+el.dataset.i, 'subject', el.value),
@@ -9514,7 +9538,7 @@ const PEOPLE = {
 };
 const CO = {name:"All Points Mobile Shredding", addr1:"505 SE Central Parkway", addr2:"Stuart, FL 34994", phone:"772-283-4152"};
 const CERT = "Upon completion, you will be issued a Certificate of Destruction stating you have complied with all state and federal laws regarding the proper disposal of your confidential documents. All shredded paper will be recycled.";
-const PERKS = ["Local & family owned","Over 500 5-star Google reviews","NAID AAA certified","Over $2 million in liability insurance"];
+const PERKS = ["Local & family owned","Over 600 5-star Google reviews","NAID AAA certified","Over $2 million in liability insurance"];
 
 const $ = id => root.getElementById(id);
 const num = id => { const v = parseFloat($(id).value); return isFinite(v) ? v : 0; };
@@ -9559,7 +9583,7 @@ function mwPurgeParts(c){
 const BRANDS = {
   shred: {color:[65,90,24], name:"All Points Mobile Shredding",
     cert:"Upon completion, you will be issued a Certificate of Destruction stating you have complied with all state and federal laws regarding the proper disposal of your confidential documents. All shredded paper will be recycled.",
-    perks:["Local & family owned","Over 500 5-star Google reviews","NAID AAA certified","Over $2 million in liability insurance"]},
+    perks:["Local & family owned","Over 600 5-star Google reviews","NAID AAA certified","Over $2 million in liability insurance"]},
   mw: {color:[200,22,31], name:"All Points Medical Waste",
     cert:"Upon completion of service, a manifest will be issued.",
     perks:["Women owned","Over 160 5-star Google reviews","Over $2 million in liability insurance","Compliance portal"]}
