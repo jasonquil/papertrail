@@ -4247,6 +4247,8 @@ const DETAIL = {
     <dl class="facts">${fact('Email', ctMail(c) ? `<button class="lnk" data-act="draft" data-col="contacts" data-id="${id}">${esc(ctMail(c))}</button>` : '', ctMail(c))}${c.email && c.email2 ? fact('Other email', `<button class="lnk" data-act="draft" data-col="contacts" data-id="${id}" data-to="${esc(c.email2)}">${esc(c.email2)}</button>`, c.email2) : ''}${fact('Phone', c.phone ? `<span class="nw">${esc(phonePretty(c.phone))}</span>` : '', c.phone)}${fact('Mobile', esc(phonePretty(c.mobile)), c.mobile)}${fact('Owner', who(c.ownerId))}${spiroFacts(c)}</dl>
     ${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
     ${logBox({contactid:id, companyid:c.companyId})}
+    ${(() => { const ems = acts.filter(a => a.type === 'email').sort((a, b) => (b.at || 0) - (a.at || 0)), all = ui.ctEmAll === id, shown = all ? ems : ems.slice(0, 8);
+      return sec('Emails', ems.length, ems.length ? `<ul class="feed">${shown.map(a => feedItem(a, false)).join('')}</ul>${ems.length > shown.length ? `<div><button type="button" class="btn sm" data-act="ctEmAll" data-id="${id}">Show all ${ems.length} emails</button></div>` : ''}` : `<p class="empty-s">No emails with ${esc(pname_(c))} yet. Emails anyone on the team sends or gets from ${ctMail(c) ? esc(ctMail(c)) : 'them'} show up here.</p>`); })()}
     ${sec('Opportunities', deals.filter(isReal).length, rowsOr(deals, dealRow, 'No opportunities with this contact.'), 'newDeal', {co:c.companyId, ct:id})}
     ${c.companyId ? `<div><button class="btn sm" data-act="coPage" data-id="${c.companyId}" data-t="activity">View ${esc(cname(c.companyId))} activity</button></div>` : ''}`;
   },
@@ -6001,6 +6003,7 @@ function settingsModal(){
       row('spark', 'Set up Paper Trail', setupDone() ? 'Walk through your personal settings again: Outlook, signature, look, text size, email window and start page.' : 'A quick walk through your personal settings: Outlook, signature, look, text size, email window and start page.', btn('setupOpen', setupDone() ? 'Run again' : 'Start', setupDone() ? '' : 'pri')),
       SUPA ? row('users', 'My account', `Signed in as ${esc(ME.name || ME.email || '')}. Change your password or sign out.`, btn('account', 'Open')) : '',
       noMail() ? '' : row('mail', 'Outlook', `${ms ? '<span class="chip ok">Connected</span> ' : ''}Send email from Paper Trail and see customer emails on each account.`, btn('connections', 'Manage', ms ? '' : 'pri')),
+      GRAPH && !noMail() && ms ? row('mail', 'Email history', `<span id="mailSyncTxt">${esc(mailSyncTxt())}</span> Emails you send to or get from any contact are saved to their account for the whole team.`, btn('mailSyncNow', 'Sync now')) : '',
       (GRAPH || SUPA) && !noMail() ? row('mail', 'Email signature', SIG.html ? 'Your signature and logos go at the bottom of emails you send.' : 'Set up the signature, with your logos, for emails you send.', btn('sigEdit', SIG.html ? 'Edit' : 'Set up')) : '',
       isJason() && FILES.remote() ? row('doc', 'Import contracts', 'Add signed contract PDFs to their accounts in one go. Only you see this.', btn('ciOpen', 'Open')) : '',
       isJason() && SUPA ? row('img', 'Hosted images', 'Pictures with a permanent public link, for email signatures. Only you see this.', btn('hostImgs', 'Open')) : '',
@@ -6169,6 +6172,9 @@ function makeGraph(cfg){
     async read_resource(i){ const m = await api(`/me/messages/${encodeURIComponent(i.uri)}?$select=body,bodyPreview,subject,from,toRecipients,ccRecipients,sentDateTime,receivedDateTime,webLink,hasAttachments`); return {payload: m}; },
     async list_attachments(i){ const r = await api(`/me/messages/${encodeURIComponent(i.uri)}/attachments?$select=id,name,size,contentType,isInline`); return {payload: {value: r.value || []}}; },
     async get_attachment(i){ const r = await api(`/me/messages/${encodeURIComponent(i.uri)}/attachments/${encodeURIComponent(i.id)}`); return {payload: r}; },
+    // the whole mailbox, oldest first, a page at a time (for the email history sync)
+    async outlook_sweep(i){ const q = i.next ? String(i.next).replace(/^https:\/\/graph\.microsoft\.com\/v1\.0/, '') : `/me/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${new Date(i.since || 0).toISOString()} and isDraft eq false`)}&$orderby=receivedDateTime asc&$top=100&${SEL}`;
+      const r = await api(q); return {payload: {value: (r.value || []).map(shape), next: r['@odata.nextLink'] || ''}}; },
     // emails you sent between two times (to find the copy of one Paper Trail sent)
     async outlook_find_sent(i){ const q = `sentDateTime ge ${new Date(i.from).toISOString()} and sentDateTime le ${new Date(i.to).toISOString()}`;
       const r = await api(`/me/mailFolders/sentitems/messages?$filter=${encodeURIComponent(q)}&$orderby=sentDateTime desc&$top=50&${SEL}`); return {payload: {value: (r.value || []).map(shape)}}; },
@@ -6751,6 +6757,44 @@ async function syncNow(coId){
   const added = L('activities').filter(a => a.emailId && a.companyId === coId).length - before;
   toast(added > 0 ? `Added ${added} email${added === 1 ? '' : 's'} to the timeline` : `Found ${st.items.length} email${st.items.length === 1 ? '' : 's'} in Outlook, nothing new to add`);
 }
+// Email history: goes through your whole Outlook (oldest first, then keeps up with new mail) and saves every email to or from
+// a contact onto that contact's account, so the whole team sees everyone's correspondence. Each person's Paper Trail syncs
+// their own mailbox; where it got to is saved with your settings, so it carries on where it left off.
+let mailSweeping = false;
+const mailSyncState = () => prefGet('mailSync', null) || {since: 0, done: false, n: 0};
+async function mailSweep(manual){
+  if (!MCP || !MCP.graph || !canWrite || noMail() || mailSweeping || !booted || (live && !COLS.every(c => loaded[c]))) return;
+  if (isAdmin() && !prefGet('autoLog', true)) return;
+  const perms = await permsP(); const ps = perms ? await perms.state('mcp:' + MS).catch(() => 'x') : 'prompt';
+  if (ps !== 'granted' && !(ps === 'prompt' && prefGet('outlookOn', false))) return;
+  mailSweeping = true; const me = String(conn.email || ME.email || '').toLowerCase(); let added = 0, st = mailSyncState(), next = '';
+  try {
+    for (let page = 0; page < 400; page++) {
+      // every contact's address, and the account it belongs to
+      const byAddr = new Map(); for (const c of L('contacts')) if (c.companyId && S.companies[c.companyId]) for (const a of ctAddrs(c)) if (!byAddr.has(a)) byAddr.set(a, c);
+      if (!byAddr.size) break;
+      const r = await MCP.callTool(MS, 'outlook_sweep', next ? {next} : {since: st.since});
+      const items = (r.payload && r.payload.value) || [], all = [...byAddr.keys()], seen = {};
+      const logged = coId => seen[coId] || (seen[coId] = emLoggedIn(L('activities').filter(a => a.companyId === coId).concat(emBinned(coId))));
+      for (const raw of items) {
+        const m = normEmail(raw, all, ''); if (!m) continue;
+        if (!m.inbound && me && m.sender.toLowerCase() !== me) continue;   // a teammate's email you were copied on: their own sync saves it
+        const ct = byAddr.get((m.inbound ? [m.sender] : m.recipients).map(a => a.toLowerCase()).find(a => byAddr.has(a))); if (!ct) continue;
+        const coId = ct.companyId; if (logged(coId)(m)) continue;
+        if (!m.inbound) { const pt = sentByPT(coId, m.subject, m.at); if (pt) { await patch('activities', pt.id, {emailId: m.id, ...(m.key ? {emailKey: m.key} : {})}); seen[coId] = null; continue; } }
+        if (await put('activities', emActId(coId, m), {type: 'email', at: m.at || Date.now(), by: ME.id, text: `${m.inbound ? 'Received' : 'Sent'}: ${m.subject}${m.summary ? '\n' + m.summary : ''}`, companyId: coId, contactId: ct.id, emailId: m.id, ...(m.key ? {emailKey: m.key} : {})})) { added++; seen[coId] = null; }
+      }
+      const last = items.length ? Date.parse(items[items.length - 1].receivedDateTime || '') || 0 : 0;
+      st = {since: Math.max(st.since || 0, last), done: !r.payload.next, n: (st.n || 0) + items.length}; prefSet('mailSync', st);
+      next = r.payload.next || ''; if (!next) break;
+      await new Promise(res => setTimeout(res, document.hidden ? 4000 : 1500));   // go easy on Outlook
+    }
+  } catch (e) { if (manual) toast("Couldn't finish syncing email: " + mcpMsg(e), 'bad'); }
+  finally { mailSweeping = false; }
+  if (added > 0 || manual) toast(added > 0 ? `Saved ${added} email${added === 1 ? '' : 's'} with your contacts from Outlook` : 'Email history is up to date');
+  if ($('#mailSyncTxt')) $('#mailSyncTxt').textContent = mailSyncTxt();
+}
+const mailSyncTxt = () => { const st = mailSyncState(); return !st.since ? 'Not started yet. It starts on its own a few seconds after Paper Trail opens.' : st.done ? `Up to date (checked ${(st.n || 0).toLocaleString()} emails).` : `Working through your Outlook: up to ${fmtDate(ymd(new Date(st.since)))} so far. It carries on while Paper Trail is open.`; };
 // an email Paper Trail sent (or auto-sent) is already on the timeline, just without Outlook's message id:
 // same subject, sent within 15 minutes of each other
 const subjKey = t => String(t || '').split('\n')[0].replace(/^(Sent|Received):\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -8878,6 +8922,8 @@ const A = {
     if (await del('activities', d.id)) toast('Activity deleted. It\'s in Settings → Trash if you need it back.');
   },
   ctDay: d => { ui.ctY = !!d.y; render(); },
+  ctEmAll: d => { ui.ctEmAll = d.id; render(); },
+  mailSyncNow: () => { toast('Syncing your email history…'); mailSweep(true); },
   calNav: d => { calClose(); ui.calM = (ui.calM || 0) + (+d.d || 0); render(); },
   calToday: () => { calClose(); ui.calM = 0; render(); },
   calFold: () => { calClose(); prefSet('mcalOpen', !prefGet('mcalOpen', true)); render(); },
@@ -11103,7 +11149,8 @@ async function boot(){
   try { const sd = sessionStorage.getItem('pt-demo'); if (GUEST || sd === '1' || (sd == null && STANDALONE && window.PAPER_TRAIL && window.PAPER_TRAIL.demo)) setDemo(true, true); } catch {}   // a refresh in demo stays on the same page
   setTimeout(() => checkReplies(), 5000);
   setTimeout(() => syncRecent(), 7000);
-  setInterval(() => { if (document.visibilityState !== 'hidden') { syncRecent(); checkReplies(); } }, 15 * 60e3);
+  setTimeout(() => mailSweep(), 20000);
+  setInterval(() => { if (document.visibilityState !== 'hidden') { syncRecent(); checkReplies(); } mailSweep(); }, 15 * 60e3);
   // learn the sender's real name from Outlook when it is already allowed, so templates sign off correctly
   if (MCP) permsP().then(p => p ? p.state('mcp:' + MS) : null).then(st => { if (st === 'granted') return meCall().then(me => { conn.email = me.mail || me.userPrincipalName || ''; conn.name = me.displayName || ''; conn.status = 'connected'; }); }).catch(() => {});
   schedule();
