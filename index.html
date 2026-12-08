@@ -6173,7 +6173,7 @@ function makeGraph(cfg){
     async list_attachments(i){ const r = await api(`/me/messages/${encodeURIComponent(i.uri)}/attachments?$select=id,name,size,contentType,isInline`); return {payload: {value: r.value || []}}; },
     async get_attachment(i){ const r = await api(`/me/messages/${encodeURIComponent(i.uri)}/attachments/${encodeURIComponent(i.id)}`); return {payload: r}; },
     // the whole mailbox, oldest first, a page at a time (for the email history sync)
-    async outlook_sweep(i){ const q = i.next ? String(i.next).replace(/^https:\/\/graph\.microsoft\.com\/v1\.0/, '') : `/me/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${new Date(i.since || 0).toISOString()} and isDraft eq false`)}&$orderby=receivedDateTime asc&$top=100&${SEL}`;
+    async outlook_sweep(i){ const q = i.next ? String(i.next).replace(/^https:\/\/graph\.microsoft\.com\/v1\.0/, '') : `/me/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${new Date(i.since || 0).toISOString()} and isDraft eq false`)}&$orderby=receivedDateTime asc&$top=500&${SEL}`;
       const r = await api(q); return {payload: {value: (r.value || []).map(shape), next: r['@odata.nextLink'] || ''}}; },
     // emails you sent between two times (to find the copy of one Paper Trail sent)
     async outlook_find_sent(i){ const q = `sentDateTime ge ${new Date(i.from).toISOString()} and sentDateTime le ${new Date(i.to).toISOString()}`;
@@ -6769,30 +6769,45 @@ async function mailSweep(manual){
   if (ps !== 'granted' && !(ps === 'prompt' && prefGet('outlookOn', false))) return;
   mailSweeping = true; const me = String(conn.email || ME.email || '').toLowerCase(); let added = 0, st = mailSyncState(), next = '';
   try {
-    for (let page = 0; page < 400; page++) {
-      // every contact's address, and the account it belongs to
-      const byAddr = new Map(); for (const c of L('contacts')) if (c.companyId && S.companies[c.companyId]) for (const a of ctAddrs(c)) if (!byAddr.has(a)) byAddr.set(a, c);
-      if (!byAddr.size) break;
-      const r = await MCP.callTool(MS, 'outlook_sweep', next ? {next} : {since: st.since});
-      const items = (r.payload && r.payload.value) || [], all = [...byAddr.keys()], seen = {};
-      const logged = coId => seen[coId] || (seen[coId] = emLoggedIn(L('activities').filter(a => a.companyId === coId).concat(emBinned(coId))));
+    // built once per run (not once per email): every contact's address, and what's already on the timelines
+    const byAddr = new Map(); for (const c of L('contacts')) if (c.companyId && S.companies[c.companyId]) for (const a of ctAddrs(c)) if (!byAddr.has(a)) byAddr.set(a, c);
+    if (!byAddr.size) return;
+    const all = [...byAddr.keys()], ids = new Set(), keys = new Set(), fuzzy = {}, ptSent = {};
+    for (const a of L('activities').concat(L('trash').filter(t => t && t.col === 'activities' && t.data).map(t => t.data))) {
+      if (a.type !== 'email') continue;
+      if (a.emailId) ids.add(a.emailId); if (a.emailKey) keys.add(a.emailKey);
+      const co = a.companyId || ''; (fuzzy[co] = fuzzy[co] || []).push([/^Received:/i.test(String(a.text || '')), subjKey(a.text), a.at || 0]);
+      if (!a.emailId && a.id && S.activities[a.id]) (ptSent[co] = ptSent[co] || []).push(a);
+    }
+    const isLogged = (co, m) => ids.has(m.id) || (m.key && keys.has(m.key)) || (fuzzy[co] || []).some(([inb, sk, at]) => inb === !!m.inbound && sk === subjKey(m.subject) && Math.abs(at - (m.at || 0)) < 120000);
+    const mark = (co, m) => { ids.add(m.id); if (m.key) keys.add(m.key); (fuzzy[co] = fuzzy[co] || []).push([!!m.inbound, subjKey(m.subject), m.at || 0]); };
+    const page = async (arg) => { for (let t = 0; ; t++) { try { return (await MCP.callTool(MS, 'outlook_sweep', arg)).payload || {}; } catch (e) { if (t < 3 && /busy|429|503|throttl|timeout|network|fetch/i.test((e.code || '') + ' ' + (e.message || ''))) { await new Promise(r => setTimeout(r, 5000 * (t + 1))); continue; } throw e; } } };
+    let cur = page(next ? {next} : {since: st.since});
+    for (let n = 0; n < 2000; n++) {
+      const r = await cur; next = r.next || '';
+      if (next) cur = page({next});   // fetch the next batch while this one is saved
+      const items = r.value || [], jobs = [];
       for (const raw of items) {
         const m = normEmail(raw, all, ''); if (!m) continue;
         if (!m.inbound && me && m.sender.toLowerCase() !== me) continue;   // a teammate's email you were copied on: their own sync saves it
         const ct = byAddr.get((m.inbound ? [m.sender] : m.recipients).map(a => a.toLowerCase()).find(a => byAddr.has(a))); if (!ct) continue;
-        const coId = ct.companyId; if (logged(coId)(m)) continue;
-        if (!m.inbound) { const pt = sentByPT(coId, m.subject, m.at); if (pt) { await patch('activities', pt.id, {emailId: m.id, ...(m.key ? {emailKey: m.key} : {})}); seen[coId] = null; continue; } }
-        if (await put('activities', emActId(coId, m), {type: 'email', at: m.at || Date.now(), by: ME.id, text: `${m.inbound ? 'Received' : 'Sent'}: ${m.subject}${m.summary ? '\n' + m.summary : ''}`, companyId: coId, contactId: ct.id, emailId: m.id, ...(m.key ? {emailKey: m.key} : {})})) { added++; seen[coId] = null; }
+        const co = ct.companyId; if (isLogged(co, m)) continue;
+        mark(co, m);
+        const pi = !m.inbound ? (ptSent[co] || []).findIndex(a => subjKey(a.text) === subjKey(m.subject) && Math.abs((a.at || 0) - (m.at || 0)) < 15 * 60000) : -1;
+        if (pi > -1) { const pt = ptSent[co].splice(pi, 1)[0]; jobs.push(() => patch('activities', pt.id, {emailId: m.id, ...(m.key ? {emailKey: m.key} : {})})); continue; }
+        jobs.push(async () => { if (await put('activities', emActId(co, m), {type: 'email', at: m.at || Date.now(), by: ME.id, text: `${m.inbound ? 'Received' : 'Sent'}: ${m.subject}${m.summary ? '\n' + m.summary : ''}`, companyId: co, contactId: ct.id, emailId: m.id, ...(m.key ? {emailKey: m.key} : {})})) added++; });
       }
+      for (let k = 0; k < jobs.length; k += 8) await Promise.all(jobs.slice(k, k + 8).map(f => f().catch(() => {})));   // 8 saves at a time
       const last = items.length ? Date.parse(items[items.length - 1].receivedDateTime || '') || 0 : 0;
-      st = {since: Math.max(st.since || 0, last), done: !r.payload.next, n: (st.n || 0) + items.length}; prefSet('mailSync', st);
-      next = r.payload.next || ''; if (!next) break;
-      await new Promise(res => setTimeout(res, document.hidden ? 4000 : 1500));   // go easy on Outlook
+      st = {since: Math.max(st.since || 0, last), done: !next, n: (st.n || 0) + items.length}; prefSet('mailSync', st);
+      const tx = $('#mailSyncTxt'); if (tx) tx.textContent = mailSyncTxt();
+      if (!next) break;
+      if (document.hidden) await new Promise(res => setTimeout(res, 300));
     }
   } catch (e) { if (manual) toast("Couldn't finish syncing email: " + mcpMsg(e), 'bad'); }
   finally { mailSweeping = false; }
   if (added > 0 || manual) toast(added > 0 ? `Saved ${added} email${added === 1 ? '' : 's'} with your contacts from Outlook` : 'Email history is up to date');
-  if ($('#mailSyncTxt')) $('#mailSyncTxt').textContent = mailSyncTxt();
+  const tx = $('#mailSyncTxt'); if (tx) tx.textContent = mailSyncTxt();
 }
 const mailSyncTxt = () => { const st = mailSyncState(); return !st.since ? 'Not started yet. It starts on its own a few seconds after Paper Trail opens.' : st.done ? `Up to date (checked ${(st.n || 0).toLocaleString()} emails).` : `Working through your Outlook: up to ${fmtDate(ymd(new Date(st.since)))} so far. It carries on while Paper Trail is open.`; };
 // an email Paper Trail sent (or auto-sent) is already on the timeline, just without Outlook's message id:
