@@ -7594,7 +7594,7 @@ function rteBar(target, opt = {}){
     <span class="rte-sep"></span>
     <select class="rte-sel rte-font" data-change="rteFont" data-t="${target}" aria-label="Font" title="Font"><option value="">Font</option>${RTE_FONTS.map(([l, f]) => `<option value="${esc(f)}" style="font-family:${esc(f)}">${esc(l)}</option>`).join('')}</select>
     <select class="rte-sel" data-change="rteSize" data-t="${target}" aria-label="Text size" title="Text size"><option value="">Size</option><option value="2">Small</option><option value="3">Normal</option><option value="5">Large</option><option value="6">Huge</option></select>
-    ${split('hiliteColor', '<svg viewBox="0 0 24 24" class="ic"><path d="M9 11l-5 5v3h3l5-5M9 11l4-4 4 4-4 4M13 7l2-2 4 4-2 2"/></svg>', 'Highlight (Ctrl+Shift+H)')}${split('foreColor', '<b class="rte-a">A</b>', 'Text color')}
+    ${split('hiliteColor', '<svg viewBox="0 0 24 24" class="ic"><path d="M9 11l-5 5v3h3l5-5M9 11l4-4 4 4-4 4M13 7l2-2 4 4-2 2"/></svg>', 'Highlight (Ctrl+Shift+H). Click again to remove it')}${split('foreColor', '<b class="rte-a">A</b>', 'Text color')}
     <span class="rte-sep"></span>
     ${b('insertUnorderedList', '<svg viewBox="0 0 24 24" class="ic"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg>', 'Bulleted list')}
     ${b('insertOrderedList', '<svg viewBox="0 0 24 24" class="ic"><path d="M10 6h10M10 12h10M10 18h10M4 5h1.5v4M3.5 9h3M3.5 14.5c.4-.8 2.7-.9 2.7.4 0 1-2.7 1.9-2.7 3.1h2.9"/></svg>', 'Numbered list')}
@@ -7624,8 +7624,26 @@ const RTE_PAL = {hiliteColor: ['#FFF176', '#FFD54F', '#B9F6CA', '#A7FFEB', '#B3E
   foreColor: ['#222222', '#C0392B', '#E67E22', '#1E8449', '#1F6FB2', '#7D3C98', '#0D6B61', '#7F8C8D']};
 const rteLast = k => { try { return localStorage.getItem('pt-rte-' + k) || RTE_PAL[k][k === 'hiliteColor' ? 0 : 1]; } catch { return RTE_PAL[k][k === 'hiliteColor' ? 0 : 1]; } };
 const rteRemember = (k, c) => { try { localStorage.setItem('pt-rte-' + k, c); } catch {} document.querySelectorAll(`.rte-cb[data-k="${k}"] .rte-swb, #rteBub [data-k="${k}"] .rte-swb`).forEach(x => x.style.background = c); };
-function rteColorApply(id, k, c){
+// is the selected text already highlighted? (so the highlighter can take it off again)
+function rteHilited(ed){
+  const sl = document.getSelection(); if (!sl.rangeCount || sl.isCollapsed) return false;
+  const r = sl.getRangeAt(0), w = document.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  const bg = el => { for (let e = el; e && e !== ed; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) return true; } return false; };
+  let any = false; for (let n = w.nextNode(); n; n = w.nextNode()) { if (!r.intersectsNode(n) || !n.data.trim()) continue; any = true; if (!bg(n.parentElement)) return false; }
+  return any;
+}
+function rteAllColor(ed, c){
+  const sl = document.getSelection(); if (!sl.rangeCount || sl.isCollapsed) return false;
+  const want = (() => { const d = document.createElement('span'); d.style.color = c; document.body.append(d); const v = getComputedStyle(d).color; d.remove(); return v; })();
+  const r = sl.getRangeAt(0), root = r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let any = false; for (let n = w.nextNode(); n; n = w.nextNode()) { if (!r.intersectsNode(n) || !n.data.trim()) continue; any = true; if (getComputedStyle(n.parentElement).color !== want) return false; }
+  if (!any && root.nodeType === 1) return getComputedStyle(root).color === want;
+  return any;
+}
+function rteColorApply(id, k, c, toggle){
   const ed = rteFocus(id); if (!ed) return;
+  if (toggle && k === 'hiliteColor' && rteHilited(ed)) c = 'none';   // clicking the highlighter on highlighted text takes it off
+  if (toggle && k === 'foreColor' && rteAllColor(ed, c)) c = 'none';   // same for text color: clicking it again on text already that color takes it off
   document.execCommand('styleWithCSS', false, true);
   if (c === 'none') document.execCommand(k, false, k === 'hiliteColor' ? 'transparent' : '#222222');
   else { document.execCommand(k, false, c); rteRemember(k, c); }
@@ -7680,7 +7698,7 @@ function rteBub(){
   if (!b) { b = document.createElement('div'); b.id = 'rteBub'; b.className = 'rte-bub'; b.setAttribute('role', 'toolbar'); b.setAttribute('aria-label', 'Format selected text'); document.body.append(b);
     b.addEventListener('mousedown', e => e.preventDefault());
     b.addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; const id = b.dataset.t;
-      if (x.dataset.cmd) rteExec(id, x.dataset.cmd); else if (x.dataset.pal) rtePalOpen(x, id, x.dataset.pal); else if (x.dataset.k) rteColorApply(id, x.dataset.k, rteLast(x.dataset.k)); rteBubSoon(); }); }
+      if (x.dataset.cmd) rteExec(id, x.dataset.cmd); else if (x.dataset.pal) rtePalOpen(x, id, x.dataset.pal); else if (x.dataset.k) rteColorApply(id, x.dataset.k, rteLast(x.dataset.k), true); rteBubSoon(); }); }
   const q = c => { try { return document.queryCommandState(c); } catch { return false; } };
   b.dataset.t = ed.id;
   b.innerHTML = `<button type="button" data-cmd="bold" class="${q('bold') ? 'on' : ''}" title="Bold"><b>B</b></button><button type="button" data-cmd="italic" class="${q('italic') ? 'on' : ''}" title="Italic"><i>I</i></button><button type="button" data-cmd="underline" class="${q('underline') ? 'on' : ''}" title="Underline"><u>U</u></button><span class="rte-sep"></span>
@@ -7689,7 +7707,8 @@ function rteBub(){
     <button type="button" data-cmd="link" title="Link (Ctrl+K)"><svg viewBox="0 0 24 24" class="ic"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg></button><button type="button" data-cmd="removeFormat" title="Clear formatting"><svg viewBox="0 0 24 24" class="ic"><path d="M6 5h12M12 5l-3 14M4 20l16-16"/></svg></button>`;
   b.hidden = false;
   const rr = sl.getRangeAt(0).getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight;
-  let x = rr.left + rr.width / 2 - w / 2, y = rr.top - h - 8; if (y < 8) y = rr.bottom + 8;
+  const top = Math.max(8, ed.getBoundingClientRect().top);   // never over the toolbar above the message
+  let x = rr.left + rr.width / 2 - w / 2, y = rr.top - h - 8; if (y < top) y = rr.bottom + 8;
   b.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; b.style.top = y + 'px';
 }
 document.addEventListener('mousedown', e => { if (e.button === 0 && e.target.closest && e.target.closest('.rte')) { rteMouse = true; rteBubHide(); } if (!(e.target.closest && e.target.closest('#rtePop, #rteBub, .rte-dd'))) rtePopClose(); }, true);
@@ -7700,7 +7719,7 @@ document.addEventListener('keydown', e => {
   const ed = e.target.closest && e.target.closest('.rte[contenteditable="true"]'); if (!ed || !ed.id || !(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase(), go = f => { e.preventDefault(); f(); };
   if (k === 'k' && !e.shiftKey) go(() => rteLinkOpen(ed.id));
-  else if (k === 'h' && e.shiftKey) go(() => rteColorApply(ed.id, 'hiliteColor', rteLast('hiliteColor')));
+  else if (k === 'h' && e.shiftKey) go(() => rteColorApply(ed.id, 'hiliteColor', rteLast('hiliteColor'), true));
   else if (k === 'x' && e.shiftKey) go(() => rteExec(ed.id, 'strikeThrough'));
   else if ((k === '8' || k === '*') && e.shiftKey) go(() => rteExec(ed.id, 'insertUnorderedList'));
   else if ((k === '7' || k === '&') && e.shiftKey) go(() => rteExec(ed.id, 'insertOrderedList'));
@@ -9499,7 +9518,7 @@ const A = {
   tplManage: () => tplManageModal(),
   revCount: () => revCountModal(),
   rte: d => rteExec(d.t, d.cmd),
-  rteCol: d => rteColorApply(d.t, d.k, rteLast(d.k)),
+  rteCol: d => rteColorApply(d.t, d.k, rteLast(d.k), true),
   rtePal: (d, el) => { if (document.getElementById('rtePop')) { rtePopClose(); return; } rteFocus(d.t); rtePalOpen(el, d.t, d.k); },
   rteSrc: (d, el) => { const ed = document.getElementById(d.t), src = document.getElementById(d.t + 'Src'); if (!ed || !src) return; const on = src.hidden; if (on) { src.value = ed.innerHTML; } else { ed.innerHTML = cleanHtml(src.value); } src.hidden = !on; ed.hidden = on; el.setAttribute('aria-pressed', on); el.classList.toggle('on', on); el.closest('.rte-bar').classList.toggle('src', on); },
   spiroImport: () => spiroImport(),
