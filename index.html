@@ -715,8 +715,18 @@ canvas.confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:non
 .rte-src{font:700 .72rem var(--body);letter-spacing:.04em;margin-left:auto}
 .rte-sep{width:1px;height:20px;background:var(--line);margin:0 4px}
 .rte-sel{width:auto!important;height:30px;padding:2px 22px 2px 8px!important;font-size:.82rem!important;border-radius:6px;background-color:var(--surface)}
-.rte-col span{border-bottom:3px solid #C0392B;line-height:1;padding:0 2px}.rte-col.hl span{border-bottom-color:#F5D90A}
-.rte-col input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.rte-split{display:inline-flex;align-items:stretch;border-radius:6px}.rte-split:hover{background:var(--surface)}
+.rte-cb{flex-direction:column;gap:1px;padding:0 5px 0 6px!important;min-width:28px!important;border-radius:6px 0 0 6px!important}.rte-dd{min-width:16px!important;padding:0 2px!important;border-radius:0 6px 6px 0!important}.rte-dd .ic{width:13px;height:13px}
+.rte-glyph{display:grid;place-items:center;height:17px}.rte-glyph .ic{width:16px;height:16px}.rte-a{font:700 .95rem/1 var(--body)}.rte-swb{display:block;width:18px;height:4px;border-radius:2px;border:1px solid rgba(0,0,0,.12)}
+.rte-pop{position:fixed;z-index:120;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:10px}
+.rte-pal{display:grid;grid-template-columns:repeat(4,28px);gap:6px}.rte-sw{width:28px;height:28px;border-radius:7px;border:1px solid rgba(0,0,0,.15);cursor:pointer}.rte-sw:hover{transform:scale(1.08);box-shadow:0 0 0 2px var(--accent)}
+.rte-palx{display:flex;gap:6px;margin-top:8px}.rte-pl{position:relative;flex:1;font:600 .78rem var(--body);padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--fg);cursor:pointer;text-align:center;white-space:nowrap}.rte-pl input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.rte-lk{display:flex;flex-direction:column;gap:8px;width:min(340px,80vw)}.rte-lk input{width:100%}.rte-lkb{display:flex;gap:6px;justify-content:flex-end}
+.rte-bub{position:fixed;z-index:110;display:flex;align-items:center;gap:1px;padding:4px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.14)}.rte-bub[hidden]{display:none}
+.rte-bub button{display:inline-grid;place-items:center;gap:1px;min-width:30px;height:30px;padding:0 6px;border:0;border-radius:7px;background:none;color:inherit;font:600 .92rem/1 Georgia,serif;cursor:pointer}.rte-bub button:hover{background:var(--surface-2)}.rte-bub button.on{background:var(--accent-soft);color:var(--accent)}
+.rte-bub button.dd{min-width:14px;padding:0 1px}.rte-bub .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.rte-bub .dd .ic{width:12px;height:12px}.rte-bub .rte-sep{background:var(--line)}.rte-bub .rte-swb{width:16px;height:3px}
+.rte-pop .ic,.rte-dd .ic{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.rte,.rte *{-webkit-user-select:text;user-select:text}.rte .fld{-webkit-user-select:all;user-select:all}
 .rte{min-height:220px;max-height:46vh;overflow:auto;outline:none}
 .rte:empty::before{content:attr(data-ph);color:#888}
 .rte:focus{outline:2px solid var(--accent);outline-offset:-1px}
@@ -1700,6 +1710,7 @@ html[data-look="inlet"] .mcal{display:none}
 .ndp-pay .ndp-other{width:200px;height:36px}
 .ndp-pay .ndp-other[hidden]{display:none}
 .mst td{vertical-align:top}.mst .chip.run{background:var(--accent-soft,#e1f1ed)}.mst td .sub{font-size:.8rem;margin-top:2px}
+.ndp-cardadd{margin-top:8px;font-size:.85rem}.ndp-cardadd[hidden]{display:none}
 .ndp-card{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.ndp-card[hidden]{display:none}.ndp-card .ndp-card-note{grid-column:1/-1;margin:0}
 @media (max-width:640px){.ndp-card{grid-template-columns:1fr 1fr}}
 </style>
@@ -7575,19 +7586,22 @@ const RTE_FONTS = [['Calibri', 'Calibri, Aptos, Arial, sans-serif'], ['Aptos', '
   ['Times New Roman', '"Times New Roman", Times, serif'], ['Garamond', 'Garamond, Georgia, serif'], ['Courier New', '"Courier New", Courier, monospace']];
 function rteBar(target, opt = {}){
   const b = (cmd, icon, label, extra = '') => `<button type="button" class="rte-b" data-act="rte" data-cmd="${cmd}" data-t="${target}" title="${label}" aria-label="${label}"${extra}>${icon}</button>`;
+  const split = (k, glyph, label) => `<span class="rte-split"><button type="button" class="rte-b rte-cb" data-act="rteCol" data-k="${k}" data-t="${target}" title="${label}" aria-label="${label}"><span class="rte-glyph">${glyph}</span><i class="rte-swb" style="background:${esc(rteLast(k))}"></i></button><button type="button" class="rte-b rte-dd" data-act="rtePal" data-k="${k}" data-t="${target}" title="Pick a ${k === 'hiliteColor' ? 'highlight' : 'text'} color" aria-label="Pick a ${k === 'hiliteColor' ? 'highlight' : 'text'} color" aria-haspopup="true"><svg viewBox="0 0 24 24" class="ic"><path d="M7 10l5 5 5-5"/></svg></button></span>`;
   return `<div class="rte-bar" role="toolbar" aria-label="Formatting" data-for="${target}">
+    ${b('undo', '<svg viewBox="0 0 24 24" class="ic"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/></svg>', 'Undo (Ctrl+Z)')}${b('redo', '<svg viewBox="0 0 24 24" class="ic"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/></svg>', 'Redo (Ctrl+Y)')}
+    <span class="rte-sep"></span>
     ${b('bold', '<b>B</b>', 'Bold (Ctrl+B)')}${b('italic', '<i>I</i>', 'Italic (Ctrl+I)')}${b('underline', '<u>U</u>', 'Underline (Ctrl+U)')}${b('strikeThrough', '<s>S</s>', 'Strikethrough')}
     <span class="rte-sep"></span>
     <select class="rte-sel rte-font" data-change="rteFont" data-t="${target}" aria-label="Font" title="Font"><option value="">Font</option>${RTE_FONTS.map(([l, f]) => `<option value="${esc(f)}" style="font-family:${esc(f)}">${esc(l)}</option>`).join('')}</select>
     <select class="rte-sel" data-change="rteSize" data-t="${target}" aria-label="Text size" title="Text size"><option value="">Size</option><option value="2">Small</option><option value="3">Normal</option><option value="5">Large</option><option value="6">Huge</option></select>
-    <label class="rte-b rte-col" title="Text color"><span>A</span><input type="color" value="#C0392B" data-change="rteColor" data-t="${target}" data-k="foreColor" aria-label="Text color"></label>
-    <label class="rte-b rte-col hl" title="Highlight"><span>H</span><input type="color" value="#FFF176" data-change="rteColor" data-t="${target}" data-k="hiliteColor" aria-label="Highlight color"></label>
+    ${split('hiliteColor', '<svg viewBox="0 0 24 24" class="ic"><path d="M9 11l-5 5v3h3l5-5M9 11l4-4 4 4-4 4M13 7l2-2 4 4-2 2"/></svg>', 'Highlight (Ctrl+Shift+H)')}${split('foreColor', '<b class="rte-a">A</b>', 'Text color')}
     <span class="rte-sep"></span>
     ${b('insertUnorderedList', '<svg viewBox="0 0 24 24" class="ic"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg>', 'Bulleted list')}
     ${b('insertOrderedList', '<svg viewBox="0 0 24 24" class="ic"><path d="M10 6h10M10 12h10M10 18h10M4 5h1.5v4M3.5 9h3M3.5 14.5c.4-.8 2.7-.9 2.7.4 0 1-2.7 1.9-2.7 3.1h2.9"/></svg>', 'Numbered list')}
+    ${b('outdent', '<svg viewBox="0 0 24 24" class="ic"><path d="M20 6H10M20 12H10M20 18H10M7 9l-3 3 3 3"/></svg>', 'Decrease indent (Ctrl+[)')}${b('indent', '<svg viewBox="0 0 24 24" class="ic"><path d="M20 6H10M20 12H10M20 18H10M4 9l3 3-3 3"/></svg>', 'Increase indent (Ctrl+])')}
     ${b('justifyLeft', '<svg viewBox="0 0 24 24" class="ic"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg>', 'Align left')}${b('justifyCenter', '<svg viewBox="0 0 24 24" class="ic"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg>', 'Center')}
-    ${b('link', '<svg viewBox="0 0 24 24" class="ic"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>', 'Add a link')}
-    ${b('removeFormat', '<svg viewBox="0 0 24 24" class="ic"><path d="M6 5h12M12 5l-3 14M4 20l16-16"/></svg>', 'Clear formatting')}
+    ${b('link', '<svg viewBox="0 0 24 24" class="ic"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>', 'Add or edit a link (Ctrl+K)')}
+    ${b('removeFormat', '<svg viewBox="0 0 24 24" class="ic"><path d="M6 5h12M12 5l-3 14M4 20l16-16"/></svg>', 'Clear formatting (Ctrl+\\)')}
     ${opt.fields ? `<span class="rte-sep"></span><select class="rte-sel" data-change="rteField" data-t="${target}" aria-label="Insert a fill-in field"><option value="">+ Field</option>${(opt.extraFields || []).concat(MERGE_FIELDS).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>` : ''}
     ${opt.src ? `<button type="button" class="rte-b rte-src" data-act="rteSrc" data-t="${target}" title="Edit the HTML source" aria-pressed="false">HTML</button>` : ''}
   </div>`;
@@ -7598,11 +7612,129 @@ document.addEventListener('mousedown', e => { if (e.target.closest && e.target.c
 function rteFocus(id){ const ed = document.getElementById(id); if (!ed) return null; ed.focus(); const r = rteRanges[id]; if (r && ed.contains(r.startContainer)) { const sl = document.getSelection(); sl.removeAllRanges(); sl.addRange(r); } return ed; }
 function rteExec(id, cmd, val){
   const ed = rteFocus(id); if (!ed) return;
-  if (cmd === 'link') { const sl = document.getSelection(); const had = sl && !sl.isCollapsed; let u = window.prompt('Link address (for example allpointsprotects.com):', 'https://'); if (!u || u === 'https://') return; u = u.trim(); if (!/^(https?:|mailto:)/i.test(u)) u = (/@/.test(u) && !/\//.test(u) ? 'mailto:' : 'https://') + u; rteFocus(id); if (had) document.execCommand('createLink', false, u); else document.execCommand('insertHTML', false, `<a href="${esc(u)}">${esc(u.replace(/^mailto:/, ''))}</a>`); }
+  if (cmd === 'link') { rteLinkOpen(id); return; }
+  if (cmd === 'linkOld') { const sl = document.getSelection(); const had = sl && !sl.isCollapsed; let u = window.prompt('Link address (for example allpointsprotects.com):', 'https://'); if (!u || u === 'https://') return; u = u.trim(); if (!/^(https?:|mailto:)/i.test(u)) u = (/@/.test(u) && !/\//.test(u) ? 'mailto:' : 'https://') + u; rteFocus(id); if (had) document.execCommand('createLink', false, u); else document.execCommand('insertHTML', false, `<a href="${esc(u)}">${esc(u.replace(/^mailto:/, ''))}</a>`); }
   else if (/List$/.test(cmd)) { const at = rteCaret(ed); document.execCommand(cmd, false, val); if (at) rteCaret(ed, at); }   // Chrome drops the cursor at the start of the line after making a list
   else { document.execCommand('styleWithCSS', false, cmd === 'foreColor' || cmd === 'hiliteColor' || cmd === 'fontSize' || cmd === 'fontName'); document.execCommand(cmd, false, val); }
   ed.dispatchEvent(new Event('input', {bubbles: true}));
 }
+// ---------- editor extras: one-click highlight / text color with a swatch menu, a format bar over selected text,
+// a link box, keyboard shortcuts and clean pasting ----------
+const RTE_PAL = {hiliteColor: ['#FFF176', '#FFD54F', '#B9F6CA', '#A7FFEB', '#B3E5FC', '#F8BBD0', '#E1BEE7', '#FFCCBC'],
+  foreColor: ['#222222', '#C0392B', '#E67E22', '#1E8449', '#1F6FB2', '#7D3C98', '#0D6B61', '#7F8C8D']};
+const rteLast = k => { try { return localStorage.getItem('pt-rte-' + k) || RTE_PAL[k][k === 'hiliteColor' ? 0 : 1]; } catch { return RTE_PAL[k][k === 'hiliteColor' ? 0 : 1]; } };
+const rteRemember = (k, c) => { try { localStorage.setItem('pt-rte-' + k, c); } catch {} document.querySelectorAll(`.rte-cb[data-k="${k}"] .rte-swb, #rteBub [data-k="${k}"] .rte-swb`).forEach(x => x.style.background = c); };
+function rteColorApply(id, k, c){
+  const ed = rteFocus(id); if (!ed) return;
+  document.execCommand('styleWithCSS', false, true);
+  if (c === 'none') document.execCommand(k, false, k === 'hiliteColor' ? 'transparent' : '#222222');
+  else { document.execCommand(k, false, c); rteRemember(k, c); }
+  ed.dispatchEvent(new Event('input', {bubbles: true})); rteBubSoon();
+}
+// a small menu under a toolbar button; keeps the text selected while it's open
+function rtePopOpen(anchor, html, onClick){
+  rtePopClose(); const pop = document.createElement('div'); pop.id = 'rtePop'; pop.className = 'rte-pop'; pop.innerHTML = html; document.body.append(pop);
+  const r = anchor.getBoundingClientRect(); let x = Math.min(r.left, innerWidth - pop.offsetWidth - 8), y = r.bottom + 6; if (y + pop.offsetHeight > innerHeight - 8) y = r.top - pop.offsetHeight - 6;
+  pop.style.left = Math.max(8, x) + 'px'; pop.style.top = Math.max(8, y) + 'px';
+  pop.addEventListener('mousedown', e => { if (!e.target.closest('input')) e.preventDefault(); });
+  pop.addEventListener('click', e => onClick(e, pop));
+  return pop;
+}
+function rtePopClose(){ const p = document.getElementById('rtePop'); if (p) p.remove(); }
+function rtePalOpen(anchor, id, k){
+  const hl = k === 'hiliteColor';
+  rtePopOpen(anchor, `<div class="rte-pal" role="menu" aria-label="${hl ? 'Highlight' : 'Text'} colors">${RTE_PAL[k].map(c => `<button type="button" class="rte-sw" data-c="${c}" style="background:${c}" title="${c}" aria-label="${c}"></button>`).join('')}</div>
+    <div class="rte-palx"><button type="button" class="rte-pl" data-c="none">${hl ? 'No highlight' : 'Automatic'}</button><label class="rte-pl">Custom…<input type="color" value="${esc(rteLast(k))}"></label></div>`, (e, pop) => {
+    const b = e.target.closest('[data-c]'); if (!b) return; rtePopClose(); rteColorApply(id, k, b.dataset.c); });
+  const ci = document.querySelector('#rtePop input[type=color]'); if (ci) ci.addEventListener('change', () => { const c = ci.value; rtePopClose(); rteColorApply(id, k, c); });
+}
+// link box: type or paste an address; shows the current link if the cursor is in one, with Remove
+function rteLinkOpen(id){
+  const ed = rteFocus(id); if (!ed) return; const sl = document.getSelection(); if (!sl.rangeCount) return;
+  const r = sl.getRangeAt(0).cloneRange(), a = (sl.anchorNode && (sl.anchorNode.nodeType === 1 ? sl.anchorNode : sl.anchorNode.parentElement) || ed).closest('a');
+  const rect = (r.getClientRects()[0] || r.getBoundingClientRect()), anchor = {getBoundingClientRect: () => rect.width || rect.height ? rect : ed.getBoundingClientRect()};
+  rtePopOpen(anchor, `<form class="rte-lk" autocomplete="off"><input type="text" placeholder="Paste or type a link, like allpointsprotects.com" value="${esc(a ? a.getAttribute('href') || '' : '')}" aria-label="Link address">
+    ${sl.isCollapsed && !a ? `<input type="text" class="rte-lkt" placeholder="Text to show (optional)" aria-label="Text to show">` : ''}
+    <div class="rte-lkb">${a ? '<button type="button" class="btn sm ghost" data-rm="1">Remove link</button>' : ''}<button type="submit" class="btn sm pri">${a ? 'Update' : 'Add link'}</button></div></form>`, (e) => {
+    if (e.target.closest('[data-rm]')) { rtePopClose(); const sel = document.getSelection(); sel.removeAllRanges(); const rr = document.createRange(); rr.selectNodeContents(a); sel.addRange(rr); document.execCommand('unlink'); ed.dispatchEvent(new Event('input', {bubbles: true})); }
+  });
+  const f = document.querySelector('#rtePop form'), u = f.querySelector('input'); u.focus(); u.select();
+  f.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); rtePopClose(); rteFocus(id); } });
+  f.addEventListener('submit', e => { e.preventDefault(); let v = u.value.trim(); const txt = (f.querySelector('.rte-lkt') || {}).value || ''; rtePopClose(); if (!v) return;
+    if (!/^(https?:|mailto:|tel:)/i.test(v)) v = (/@/.test(v) && !/\//.test(v) ? 'mailto:' : 'https://') + v;
+    ed.focus(); const sel = document.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    if (a) { a.setAttribute('href', v); }
+    else if (sel.isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(v)}">${esc(txt.trim() || v.replace(/^mailto:/, ''))}</a>&nbsp;`);
+    else document.execCommand('createLink', false, v);
+    ed.dispatchEvent(new Event('input', {bubbles: true})); });
+}
+// the format bar that pops up over selected text
+let rteBubT = 0, rteMouse = false;
+const rteBubSoon = () => { clearTimeout(rteBubT); rteBubT = setTimeout(rteBub, 120); };
+function rteBubHide(){ const b = document.getElementById('rteBub'); if (b) b.hidden = true; }
+function rteBub(){
+  const sl = document.getSelection(); if (rteMouse || !sl || !sl.rangeCount || sl.isCollapsed) return rteBubHide();
+  const n = sl.anchorNode, el = n && (n.nodeType === 1 ? n : n.parentElement), ed = el && el.closest && el.closest('.rte[contenteditable="true"]');
+  if (!ed || !ed.id || !ed.contains(sl.focusNode) || document.getElementById('rtePop')) return rteBubHide();
+  let b = document.getElementById('rteBub');
+  if (!b) { b = document.createElement('div'); b.id = 'rteBub'; b.className = 'rte-bub'; b.setAttribute('role', 'toolbar'); b.setAttribute('aria-label', 'Format selected text'); document.body.append(b);
+    b.addEventListener('mousedown', e => e.preventDefault());
+    b.addEventListener('click', e => { const x = e.target.closest('button'); if (!x) return; const id = b.dataset.t;
+      if (x.dataset.cmd) rteExec(id, x.dataset.cmd); else if (x.dataset.pal) rtePalOpen(x, id, x.dataset.pal); else if (x.dataset.k) rteColorApply(id, x.dataset.k, rteLast(x.dataset.k)); rteBubSoon(); }); }
+  const q = c => { try { return document.queryCommandState(c); } catch { return false; } };
+  b.dataset.t = ed.id;
+  b.innerHTML = `<button type="button" data-cmd="bold" class="${q('bold') ? 'on' : ''}" title="Bold"><b>B</b></button><button type="button" data-cmd="italic" class="${q('italic') ? 'on' : ''}" title="Italic"><i>I</i></button><button type="button" data-cmd="underline" class="${q('underline') ? 'on' : ''}" title="Underline"><u>U</u></button><span class="rte-sep"></span>
+    <button type="button" data-k="hiliteColor" title="Highlight"><span class="rte-glyph"><svg viewBox="0 0 24 24" class="ic"><path d="M9 11l-5 5v3h3l5-5M9 11l4-4 4 4-4 4M13 7l2-2 4 4-2 2"/></svg></span><i class="rte-swb" style="background:${esc(rteLast('hiliteColor'))}"></i></button><button type="button" data-pal="hiliteColor" class="dd" title="Highlight colors"><svg viewBox="0 0 24 24" class="ic"><path d="M7 10l5 5 5-5"/></svg></button>
+    <button type="button" data-k="foreColor" title="Text color"><b class="rte-a">A</b><i class="rte-swb" style="background:${esc(rteLast('foreColor'))}"></i></button><button type="button" data-pal="foreColor" class="dd" title="Text colors"><svg viewBox="0 0 24 24" class="ic"><path d="M7 10l5 5 5-5"/></svg></button><span class="rte-sep"></span>
+    <button type="button" data-cmd="link" title="Link (Ctrl+K)"><svg viewBox="0 0 24 24" class="ic"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg></button><button type="button" data-cmd="removeFormat" title="Clear formatting"><svg viewBox="0 0 24 24" class="ic"><path d="M6 5h12M12 5l-3 14M4 20l16-16"/></svg></button>`;
+  b.hidden = false;
+  const rr = sl.getRangeAt(0).getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight;
+  let x = rr.left + rr.width / 2 - w / 2, y = rr.top - h - 8; if (y < 8) y = rr.bottom + 8;
+  b.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; b.style.top = y + 'px';
+}
+document.addEventListener('mousedown', e => { if (e.button === 0 && e.target.closest && e.target.closest('.rte')) { rteMouse = true; rteBubHide(); } if (!(e.target.closest && e.target.closest('#rtePop, #rteBub, .rte-dd'))) rtePopClose(); }, true);
+document.addEventListener('mouseup', () => { if (rteMouse) { rteMouse = false; rteBubSoon(); } }, true);
+document.addEventListener('selectionchange', () => { if (!rteMouse) rteBubSoon(); });
+document.addEventListener('scroll', () => { rteBubHide(); rtePopClose(); }, true);
+document.addEventListener('keydown', e => {
+  const ed = e.target.closest && e.target.closest('.rte[contenteditable="true"]'); if (!ed || !ed.id || !(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase(), go = f => { e.preventDefault(); f(); };
+  if (k === 'k' && !e.shiftKey) go(() => rteLinkOpen(ed.id));
+  else if (k === 'h' && e.shiftKey) go(() => rteColorApply(ed.id, 'hiliteColor', rteLast('hiliteColor')));
+  else if (k === 'x' && e.shiftKey) go(() => rteExec(ed.id, 'strikeThrough'));
+  else if ((k === '8' || k === '*') && e.shiftKey) go(() => rteExec(ed.id, 'insertUnorderedList'));
+  else if ((k === '7' || k === '&') && e.shiftKey) go(() => rteExec(ed.id, 'insertOrderedList'));
+  else if (k === ']') go(() => rteExec(ed.id, 'indent'));
+  else if (k === '[') go(() => rteExec(ed.id, 'outdent'));
+  else if (k === '\\') go(() => rteExec(ed.id, 'removeFormat'));
+});
+// pasting from Outlook, Word or a web page keeps bold, italics, links, lists and colors, and drops the rest
+// (hidden styles in copied text are what can make words impossible to select or edit)
+function rtePasteClean(html){
+  const doc = new DOMParser().parseFromString(html, 'text/html'), out = document.createElement('div');
+  const OK = new Set(['B','STRONG','I','EM','U','S','STRIKE','A','UL','OL','LI','P','DIV','BR','SPAN','TABLE','THEAD','TBODY','TR','TD','TH','IMG','H1','H2','H3','H4','BLOCKQUOTE','SUB','SUP','FONT']);
+  const walk = (src, dst) => { for (const n of [...src.childNodes]) {
+    if (n.nodeType === 3) { dst.append(n.data.replace(/\u00a0{2,}/g, m => m)); continue; }
+    if (n.nodeType !== 1 || /^(STYLE|SCRIPT|META|LINK|TITLE|XML|O:P)$/i.test(n.tagName) || /^(w|o|v):/i.test(n.tagName)) continue;
+    if (!OK.has(n.tagName)) { walk(n, dst); continue; }
+    const tag = /^H[1-4]$/.test(n.tagName) ? 'P' : n.tagName === 'FONT' ? 'SPAN' : n.tagName, el = document.createElement(tag);
+    if (tag === 'A') { const h = n.getAttribute('href') || ''; if (/^(https?:|mailto:|tel:)/i.test(h)) el.setAttribute('href', h); }
+    if (tag === 'IMG') { const sr = n.getAttribute('src') || ''; if (!/^(https?:|data:image\/)/i.test(sr)) continue; el.setAttribute('src', sr); if (n.getAttribute('alt')) el.setAttribute('alt', n.getAttribute('alt')); if (n.getAttribute('width')) el.setAttribute('width', n.getAttribute('width')); }
+    const st = n.style, keep = []; if (st) { if (st.fontWeight && /bold|[6-9]00/.test(st.fontWeight)) keep.push('font-weight:bold'); if (st.fontStyle === 'italic') keep.push('font-style:italic'); if (/underline|line-through/.test(st.textDecoration || st.textDecorationLine || '')) keep.push('text-decoration:' + (st.textDecorationLine || st.textDecoration).split(' ')[0]);
+      if (st.color && !/^(rgb\(0, 0, 0\)|black|windowtext|#000000|inherit)$/i.test(st.color)) keep.push('color:' + st.color); const bg = st.backgroundColor; if (bg && !/^(transparent|rgba\(0, 0, 0, 0\)|white|#ffffff|rgb\(255, 255, 255\)|inherit)$/i.test(bg)) keep.push('background-color:' + bg); }
+    if (n.tagName === 'FONT' && n.getAttribute('color')) keep.push('color:' + n.getAttribute('color'));
+    if (/^H[1-4]$/.test(n.tagName)) keep.push('font-weight:bold');
+    if (keep.length) el.setAttribute('style', keep.join(';'));
+    walk(n, el); dst.append(el);
+  } };
+  walk(doc.body, out);
+  return out.innerHTML.replace(/<(span)>([\s\S]*?)<\/span>/g, '$2');
+}
+document.addEventListener('paste', e => {
+  const ed = e.target.closest && e.target.closest('.rte[contenteditable="true"]'); if (!ed || ed.closest('.je-body') || ed.id === 'sigBox' || ed.classList.contains('je-body')) return;
+  const cd = e.clipboardData; if (!cd) return; const html = cd.getData('text/html'); if (!html || (cd.files && cd.files.length)) return;   // plain text and pictures paste as usual
+  e.preventDefault(); document.execCommand('insertHTML', false, rtePasteClean(html)); ed.dispatchEvent(new Event('input', {bubbles: true}));
+});
 // save / put back the selection as character positions, which survive the editor rearranging its tags
 function rteCaret(ed, at){
   const sl = document.getSelection();
@@ -8952,6 +9084,7 @@ const A = {
         return `<div class="f wide" role="radiogroup" aria-label="${esc(col)}"><span>${esc(col)}</span><div class="msel ndp-pay">${[...NDP_PAY, 'Other…'].map(o => { const val = o === 'Other…' ? '__other' : o, on = o === 'Other…' ? other : v === o;
           return `<label class="msel-o msel-r"><input type="radio" name="n${i}" value="${esc(val)}"${on ? ' checked' : ''} data-change="ndpPay"><span>${esc(o)}</span></label>`; }).join('')}
           <input class="ndp-other" name="n${i}_o" value="${esc(other ? v : '')}" placeholder="How?" aria-label="Other way of paying" autocomplete="off"${other ? '' : ' hidden'}></div>
+          <button type="button" class="cmp-lnk ndp-cardadd" data-act="ndpCardAdd" id="ndpCardAdd"${v === 'Credit card' ? ' hidden' : ''}>+ Add a card to hold the spot</button>
           <div class="ndp-card" id="ndpCard"${v === 'Credit card' ? '' : ' hidden'}>
             <label class="f"><span>Card number</span><input name="cc_num" type="text" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore data-input="ccNum"></label>
             <label class="f"><span>Exp.</span><input name="cc_exp" type="text" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore placeholder="MM/YY" maxlength="5" data-input="ccExp"></label>
@@ -8964,7 +9097,7 @@ const A = {
       <div class="grid3 ndp">${NDP_COLS.map(field).join('')}</div>`, push ? 'Push to NDP' : 'Copy row', async f => {
         const vals = {}; NDP_COLS.forEach((col, i) => { vals[col] = f['n' + i] === '__other' ? (f['n' + i + '_o'] || '').trim() : f['n' + i] || ''; });
         vals['Credit card info'] = '';
-        if (vals['How are they paying?'] === 'Credit card') {   // card details: checked here, then only in the clipboard or the push
+        if (vals['How are they paying?'] === 'Credit card' || !($('#ndpCard') || {hidden: true}).hidden) {   // card details (paying by card, or a card holding the spot): checked here, then only in the clipboard or the push
           const num = String(f.cc_num || '').replace(/\D/g, ''), exp = String(f.cc_exp || '').trim(), cvv = String(f.cc_cvv || '').replace(/\D/g, ''), zip = String(f.cc_zip || '').trim();
           if (num) {
             const amex = ccAmex(num), okLen = amex ? num.length === 15 : num.length >= 13 && num.length <= 19;
@@ -8987,6 +9120,7 @@ const A = {
     if (await del('activities', d.id)) toast('Activity deleted. It\'s in Settings → Trash if you need it back.');
   },
   ctDay: d => { ui.ctY = !!d.y; render(); },
+  ndpCardAdd: () => { const cc = $('#ndpCard'), add = $('#ndpCardAdd'); if (!cc) return; cc.hidden = false; cc.dataset.held = '1'; if (add) add.hidden = true; cc.querySelector('[name=cc_num]')?.focus(); },
   ctWho: d => { ui.ctWho = d.w; render(); },
   ctEmAll: d => { ui.ctEmAll = d.id; render(); },
   mailTeam: () => mailTeamModal(),
@@ -9365,6 +9499,8 @@ const A = {
   tplManage: () => tplManageModal(),
   revCount: () => revCountModal(),
   rte: d => rteExec(d.t, d.cmd),
+  rteCol: d => rteColorApply(d.t, d.k, rteLast(d.k)),
+  rtePal: (d, el) => { if (document.getElementById('rtePop')) { rtePopClose(); return; } rteFocus(d.t); rtePalOpen(el, d.t, d.k); },
   rteSrc: (d, el) => { const ed = document.getElementById(d.t), src = document.getElementById(d.t + 'Src'); if (!ed || !src) return; const on = src.hidden; if (on) { src.value = ed.innerHTML; } else { ed.innerHTML = cleanHtml(src.value); } src.hidden = !on; ed.hidden = on; el.setAttribute('aria-pressed', on); el.classList.toggle('on', on); el.closest('.rte-bar').classList.toggle('src', on); },
   spiroImport: () => spiroImport(),
   tplEdit: d => { tplBack = d.from || ''; tplEditModal(d.id, d.from === 'qe'); },
@@ -9476,7 +9612,9 @@ const CHANGE = {
       const auto = s_.dataset.auto === '1';
       if (!s_.value || auto) { const v = fill[k] || ''; if (s_.tagName === 'SELECT') s_.value = [...s_.options].some(op => op.value === v) ? v : ''; else mselSet(s_.closest('.msel'), v); s_.dataset.auto = s_.value ? '1' : ''; } } feeWrap(); },
   dfSvcPick: el => { el.dataset.auto = ''; if (el.name === 'service') feeWrap(); },
-  ndpPay: el => { const box = el.closest('.ndp-pay'), o = box && box.querySelector('.ndp-other'); const cc = $('#ndpCard'); if (cc) { cc.hidden = !(el.value === 'Credit card' && el.checked); if (!cc.hidden) cc.querySelector('[name=cc_num]')?.focus(); }
+  ndpPay: el => { const box = el.closest('.ndp-pay'), o = box && box.querySelector('.ndp-other'); const cc = $('#ndpCard'), add = $('#ndpCardAdd'); if (cc && el.checked) { const card = el.value === 'Credit card';
+      if (card) { cc.hidden = false; cc.querySelector('[name=cc_num]')?.focus(); } else if (!cc.dataset.held) cc.hidden = true;   // a card added to hold the spot stays open
+      if (add) add.hidden = !cc.hidden; }
     if (!o) return; const other = el.value === '__other' && el.checked; o.hidden = !other; if (other) o.focus(); },
   hdPick: async el => { const v = el.value; if (!v) return; if (await patch('deals', el.dataset.id, {hdwdTpl: v === '-' ? '' : v})) toast(v === '-' ? 'Going by the ZIP again' : `Region set: ${hdwdTpls().find(t => t.id === v)?.name || ''}`); },
   promoPick: async el => { const id = el.dataset.id; if (!S.deals[id]) return; if (await patch('deals', id, {promo: el.checked ? 'Yes' : ''})) toast(el.checked ? 'Marked as a promo' : 'Promo removed'); },
