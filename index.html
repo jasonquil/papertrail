@@ -1729,6 +1729,7 @@ html[data-look="inlet"] .mcal{display:none}
 <div id="toasts" aria-live="polite"></div>
 <div id="qbHost" hidden></div>
 <template id="qbTpl"><style>
+.pk{margin-top:4px}.pkbtn{font:inherit;font-weight:600;font-size:14px;padding:8px 14px;border-radius:999px;border:1px dashed currentColor;background:none;color:var(--accent,#415a18);cursor:pointer}.pkbtn[hidden]{display:none}.pkrow{display:flex;gap:8px;align-items:center}.pkrow input{max-width:140px}.pkx{font:inherit;font-size:13px;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer}
 :host([hidden]){display:none!important}
 :host{display:block;
   --bg:#eef0e8; --panel:#ffffff; --ink:#1f2418; --muted:#5f6656; --line:#d5d9cb;
@@ -1965,10 +1966,12 @@ table.p-t{width:100%;border-collapse:collapse;margin-top:14px}
           </select>
         </div>
         <div id="freqOtherBox" hidden><label for="freqOther">Describe it</label><input id="freqOther" placeholder="Every 8 weeks"></div>
-        <div><label for="months">Quote for how many months?</label><input id="months" type="number" min="1" max="120" step="1" inputmode="numeric" placeholder="Leave blank for one service"></div>
-        <div id="svcBox" hidden><label for="svcN">How many services in that time?</label><input id="svcN" type="number" min="1" step="1" inputmode="numeric"></div>
       </div>
-      <p class="hint" id="termHint" hidden></p>
+      <div class="field pk">
+        <button type="button" class="pkbtn" id="pkBtn" aria-expanded="false">How many pickups?</button>
+        <div id="pkBox" hidden><label for="pickups">How many pickups</label><div class="pkrow"><input id="pickups" type="number" min="1" step="1" inputmode="numeric" placeholder="1"><button type="button" class="pkx" id="pkClear">Remove</button></div>
+        <p class="hint">The price per pickup is multiplied by this number for the total.</p></div>
+      </div>
       <div class="field">
         <label for="notes">Comments or special instructions</label>
         <textarea id="notes" rows="2" placeholder="Optional"></textarea>
@@ -9871,7 +9874,7 @@ function customParts(it, c){
   if(!it.split) return [{name:it.name, price:c.price, qty:c.qty}];
   return [{name:"Initial " + it.name, price:c.price, qty:c.qty}, {name:"Additional " + it.plural, price:c.addPrice || "", qty:c.addQty || ""}];
 }
-const newLoc = () => ({siteDiff:false, site:"", recurring:true, freq:"Every 4 weeks", freqOther:"", months:"", svcN:"", notes:"", qStop:"1", qCon:"0", q65:"0", q95:"0", qLbs:"0", custom:newCustom(), purge:newPurge(), mw:newMw(), mwPurge:newMwPurge(), extras:[]});
+const newLoc = () => ({siteDiff:false, site:"", recurring:true, freq:"Every 4 weeks", freqOther:"", pickups:"", notes:"", qStop:"1", qCon:"0", q65:"0", q95:"0", qLbs:"0", custom:newCustom(), purge:newPurge(), mw:newMw(), mwPurge:newMwPurge(), extras:[]});
 let mode = "state";
 let line = "shred";
 const MW_ITEMS = [
@@ -9898,7 +9901,7 @@ const brand = () => BRANDS[isMW() ? "mw" : "shred"];
 let fuelPct = 0;
 let locs = [newLoc()];
 let cur = 0;
-const LOC_FIELDS = ["site","freq","freqOther","months","svcN","notes","qStop","qCon","q65","q95","qLbs"];
+const LOC_FIELDS = ["site","freq","freqOther","pickups","notes","qStop","qCon","q65","q95","qLbs"];
 
 function iso(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function fromIso(s){ if(!s) return null; const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); }
@@ -9906,18 +9909,11 @@ function fmtDate(s){ const d=fromIso(s); return d ? (String(d.getMonth()+1).padS
 
 /* ---------- location state <-> form ---------- */
 function saveCur(){ const L = locs[cur]; LOC_FIELDS.forEach(f => L[f] = $(f).value); termUi(); }
-// a recurring quote can cover a number of months: the price per service times how many services that works out to
-const PER_YEAR = {"Weekly":52, "Every 2 weeks":26, "Every 4 weeks":13, "Monthly":12, "Quarterly":4};
-function svcCount(L){
-  const m = Math.floor(val(L.months)); if(!L.recurring || m <= 0) return 0;
-  if(L.freq === "other") return Math.max(1, Math.floor(val(L.svcN)) || m);
-  const py = PER_YEAR[L.freq] || 12; return Math.max(1, Math.round(m * py / 12));
-}
+// "How many pickups?": the quote total is the price per pickup times the number typed in
+const pickupsOf = L => { const n = Math.floor(val(L.pickups)); return n > 1 ? n : 0; };
 function termUi(){
-  const L = locs[cur]; if(!L) return; const m = Math.floor(val(L.months)), n = svcCount(L);
-  $("svcBox").hidden = !(L.recurring && L.freq === "other" && m > 0);
-  const h = $("termHint"); h.hidden = !(L.recurring && m > 0);
-  if(!h.hidden) h.textContent = L.freq === "other" ? `The quote total covers ${m} month${m === 1 ? "" : "s"} (${n} service${n === 1 ? "" : "s"}).` : `${L.freq} for ${m} month${m === 1 ? "" : "s"} is ${n} service${n === 1 ? "" : "s"}. The quote total covers all of them.`;
+  const L = locs[cur]; if(!L) return; const on = !!String(L.pickups || "").trim() || $("pkBox").dataset.open === "1";
+  $("pkBox").hidden = !on; $("pkBtn").hidden = on; $("pkBtn").setAttribute("aria-expanded", on);
 }
 function loadCur(){
   const L = locs[cur];
@@ -9926,7 +9922,7 @@ function loadCur(){
   $("svcNeed").setAttribute("aria-pressed", !L.recurring);
   $("freqRow").hidden = !L.recurring;
   $("freqOtherBox").hidden = L.freq !== "other";
-  termUi();
+  $("pkBox").dataset.open = ""; termUi();
   $("siteDiff").checked = !!(L.siteDiff || L.site);
   $("siteBox").hidden = !$("siteDiff").checked;
   renderExtras();
@@ -10000,12 +9996,12 @@ function pageData(L, i, S){
     if(base > 0){ const fee = Math.round(base*3.5)/100; lines.push({qty:1, desc:"CC fee (3.5%)", price:fee, amount:fee}); }
   }
   const subtotal = lines.reduce((s,l)=>s+l.amount,0);
-  const count = svcCount(L), months = count ? Math.floor(val(L.months)) : 0;
+  const count = pickupsOf(L);
   return Object.assign({}, S, {
     site: L.site.trim(),
     quoteFor: L.site.trim() ? [S.cust.split("\n")[0].trim(), L.site.trim()].filter(Boolean).join("\n") : S.cust,
-    service: serviceText(L) + (count ? `, for ${months} month${months === 1 ? "" : "s"} (${count} service${count === 1 ? "" : "s"})` : ""), notes: L.notes.trim(),
-    pageNo: i+1, pages: locs.length, lines, subtotal, count, months,
+    service: serviceText(L) + (count ? `, ${count} pickups` : ""), notes: L.notes.trim(),
+    pageNo: i+1, pages: locs.length, lines, subtotal, count,
     total: count ? Math.round(subtotal * count * 100) / 100 : subtotal
   });
 }
@@ -10046,9 +10042,9 @@ function renderPreview(){
       ${d.notes ? `<div class="p-lbl" style="margin-top:6px">Comments or special instructions</div><div style="white-space:pre-line">${esc(d.notes)}</div>` : ""}</div>
     <table class="p-t"><thead><tr><th style="width:9%">Qty</th><th>Description</th><th class="r" style="width:16%">Price each</th><th class="r" style="width:16%">Amount</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="p-tot">
-      <div><span>${d.count ? "Per service" : "Subtotal"}</span><span>${money(d.subtotal)}</span></div>
-      ${d.count ? `<div><span>Services (${d.months} month${d.months === 1 ? "" : "s"})</span><span>&times; ${d.count}</span></div>` : ""}
-      <div class="grand"><span>${d.count ? "Estimated total for " + d.months + " month" + (d.months === 1 ? "" : "s") : "Estimated total"}</span><span>${money(d.total)}</span></div>
+      <div><span>${d.count ? "Per pickup" : "Subtotal"}</span><span>${money(d.subtotal)}</span></div>
+      ${d.count ? `<div><span>Pickups</span><span>&times; ${d.count}</span></div>` : ""}
+      <div class="grand"><span>${d.count ? "Estimated total for " + d.count + " pickups" : "Estimated total"}</span><span>${money(d.total)}</span></div>
     </div>
     <div class="p-foot">${brand().cert}<ul>${brand().perks.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>
       If you have any questions concerning this quotation, contact ${esc(d.rep)}, ${esc(d.email)}.
@@ -10234,7 +10230,7 @@ function drawPage(doc, d){
     y += h; doc.line(M, y, R, y);
   });
 
-  const totals = d.count ? [["Per service", money(d.subtotal)], ["Services (" + d.months + " month" + (d.months === 1 ? "" : "s") + ")", "x " + d.count]] : [["Subtotal", money(d.subtotal)]];
+  const totals = d.count ? [["Per pickup", money(d.subtotal)], ["Pickups", "x " + d.count]] : [["Subtotal", money(d.subtotal)]];
   if(y + 60 > FOOT_TOP){ doc.addPage(); y = 48; }
   y += 8;
   const tx = R - 220;
@@ -10242,7 +10238,7 @@ function drawPage(doc, d){
   y += 8;
   doc.setFillColor(...G); doc.rect(tx, y, 220, 22, "F");
   doc.setFont("helvetica","bold"); doc.setTextColor(255);
-  doc.text(d.count ? "Estimated total for " + d.months + " month" + (d.months === 1 ? "" : "s") : "Estimated total", tx+6, y+15); doc.text(money(d.total), R-6, y+15, {align:"right"});
+  doc.text(d.count ? "Estimated total for " + d.count + " pickups" : "Estimated total", tx+6, y+15); doc.text(money(d.total), R-6, y+15, {align:"right"});
   y += 22;
 
   if(y + 16 > FOOT_TOP){ doc.addPage(); }
@@ -10479,7 +10475,9 @@ function startHistory(){
   root.querySelectorAll("#fuelSeg button").forEach(b => b.onclick = () => { fuelPct = Number(b.dataset.fuel); renderMode(); renderPreview(); });
   $("svcRec").onclick = () => setService(true);
   $("svcNeed").onclick = () => setService(false);
-  $("freq").addEventListener("change", () => { $("freqOtherBox").hidden = $("freq").value !== "other"; saveCur(); renderPreview(); });
+  $("freq").addEventListener("change", () => { $("freqOtherBox").hidden = $("freq").value !== "other"; });
+  $("pkBtn").addEventListener("click", () => { $("pkBox").dataset.open = "1"; termUi(); $("pickups").focus(); });
+  $("pkClear").addEventListener("click", () => { $("pickups").value = ""; $("pkBox").dataset.open = ""; saveCur(); renderPreview(); });
   $("terms").onchange = () => { const c = $("terms").value === "custom"; $("termsCustomBox").hidden = !c; if(c) $("termsCustom").focus(); renderPreview(); };
   $("valid").addEventListener("input", () => { validTouched = true; });
   $("qdate").addEventListener("input", () => {
@@ -10501,7 +10499,7 @@ function startHistory(){
     loadCur(); renderAll();
   };
 
-  const fixed = new Set(["site","freq","freqOther","months","svcN","notes","qStop","qCon","q65","q95","qLbs","co","deal","qnum","qstatus","siteDiff"]);
+  const fixed = new Set(["site","freq","freqOther","pickups","notes","qStop","qCon","q65","q95","qLbs","co","deal","qnum","qstatus","siteDiff"]);
   root.querySelectorAll(".form input, .form textarea, .form select").forEach(el => el.addEventListener("input", () => {
     if(fixed.has(el.id)) saveCur();
     if(el.id === "site") renderTabs();
