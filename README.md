@@ -12,6 +12,7 @@ Add `?demo` to the address (or click **Open the demo** on the sign-in page) for 
 | `config.js` | The Supabase project and Microsoft app IDs the app connects to. None of these are secrets. |
 | `spiro-templates.json` | The 101 email templates from Spiro (Settings → Email templates → Add Spiro templates). |
 | `supabase/functions/journey-send/` | Sends journey emails between 8 and 9 AM and for **Send due emails now**. |
+| `supabase/functions/mail-sync/` | Saves the team's emails with contacts as they happen, and opens the full email live from Outlook. |
 | `supabase/functions/track/` | Records email opens and link clicks. |
 | `supabase-setup.sql` | The complete database, for rebuilding Paper Trail in a **new, empty** Supabase project. |
 | `supabase-update-4.sql` … `-8.sql` | Changes to run once on the existing database (see below). |
@@ -73,6 +74,23 @@ A run sends for about 100 seconds at most and leaves the rest for the next check
 to a contact without an email address, are held on the Journeys page with the reason; calls always wait for a person.
 Each person's Paper Trail login email must be their Outlook mailbox, since that's where their journeys send from.
 To stop automatic sending: `select cron.unschedule('paper-trail-journeys');`
+
+## Email sync on the server (instant)
+
+Every email the team sends to or gets from a contact is saved on that contact's account within seconds, even when no one
+has Paper Trail open. Only a short preview is stored; opening an email reads the whole thing (formatting, pictures,
+attachments) live from whichever teammate's mailbox it's in. One-time setup, about 10 minutes, after journey sending is
+set up (it reuses the same secrets):
+
+1. **Entra:** App registrations → Paper Trail → API permissions → Add a permission → Microsoft Graph → **Application
+   permissions** → **Mail.Read** → Add, then **Grant admin consent for All Points**.
+2. **Deploy the function:** Edge Functions → Deploy a new function → Via editor, name it `mail-sync`, paste
+   `supabase/functions/mail-sync/index.ts`, Deploy, then turn **off** "Verify JWT".
+3. **Run `supabase-update-10.sql`.** It starts the 5-minute check, which also sets up Microsoft's instant pings for each
+   person (people with the User role are skipped).
+
+Within 5 minutes, Settings → Email history says "Synced automatically", and each person's browser stops syncing on its
+own. The Team button there shows where each mailbox is. To turn it off: `select cron.unschedule('paper-trail-mail');`
 
 ## Email open and click tracking
 

@@ -6800,8 +6800,20 @@ let mailSweeping = false;
 const mailBusy = typing => { const m = $('#modal'), a = document.activeElement; return (!typing && m && !m.hidden) || !!(a && a !== document.body && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))); };
 const mailIdle = async typing => { for (let i = 0; i < 600 && mailBusy(typing); i++) await new Promise(r => setTimeout(r, 1000)); };
 const mailSyncState = () => prefGet('mailSync', null) || {since: 0, done: false, n: 0};
+// once the server sync (supabase/functions/mail-sync) is running for you, it does this instead, so your browser does none of it
+let MAILSRV = null, mailSrvAt = 0;
+async function mailSrvOn(force){
+  if (!SUPA || DEMO || !ME.id) return false;
+  if (!force && Date.now() - mailSrvAt < 5 * 60000) return !!MAILSRV;
+  mailSrvAt = Date.now();
+  try { const {data} = await SUPA.sb.from('records').select('data').eq('col', 'meta').eq('id', 'mailsync-' + ME.id).maybeSingle();
+    const r = data && data.data; MAILSRV = r && r.src === 'server' && Date.now() - (r.at || 0) < 30 * 60000 ? r : null; } catch {}
+  return !!MAILSRV;
+}
 async function mailSweep(manual){
-  if (!booted || mailSweeping || (live && !COLS.every(c => loaded[c]))) return;
+  if (!booted || mailSweeping) return;
+  if (await mailSrvOn(manual)) { const tx = $('#mailSyncTxt'); if (tx) tx.textContent = mailSyncTxt(); if (manual) toast(MAILSRV.err ? 'The server sync has a problem: ' + MAILSRV.err : 'Your email syncs automatically on the server. New emails show up within seconds.', MAILSRV.err ? 'bad' : undefined); return; }
+  if (live && !COLS.every(c => loaded[c])) return;
   if (!MCP || !MCP.graph || !canWrite || noMail()) { if (!noMail()) mailReport(mailSyncState(), 'no_outlook'); return; }
   if (isAdmin() && !prefGet('autoLog', true)) return;
   const perms = await permsP(); const ps = perms ? await perms.state('mcp:' + MS).catch(() => 'x') : 'prompt';
@@ -6826,6 +6838,7 @@ async function mailSweep(manual){
       const r = await cur; next = r.next || '';
       if (next) cur = page({next});   // fetch the next batch while this one is saved
       await mailIdle(manual);   // wait while you're in the middle of editing something
+      if (await mailSrvOn()) break;   // the server took over
       const items = r.value || [], jobs = [], rows = [];
       for (const raw of items) {
         const m = normEmail(raw, all, ''); if (!m) continue;
@@ -6856,7 +6869,7 @@ async function mailSweep(manual){
 // each person's sync reports where it is to a shared record, for the team view in Settings
 let mailRepLast = '';
 async function mailReport(st, status, err){
-  if (!SUPA || DEMO || !ME.id) return;
+  if (!SUPA || DEMO || !ME.id || MAILSRV) return;
   const sig = status + '|' + (st ? st.since + '|' + st.n : '') + '|' + (err || ''); if (sig === mailRepLast && status !== 'running') return; mailRepLast = sig;
   try { await SUPA.sb.from('records').upsert({col: 'meta', id: 'mailsync-' + ME.id, data: {name: ME.name || '', email: String(conn.email || ME.email || ''), status, since: st ? st.since || 0 : 0, done: !!(st && st.done), n: st ? st.n || 0 : 0, saved: st ? st.saved || 0 : 0, err: err || '', at: Date.now()}}, {onConflict: 'col,id'}); } catch {}
 }
@@ -6867,7 +6880,11 @@ async function mailTeamModal(){
     if (!$('#mailTeam')) return;
     const users = (typeof USERS !== 'undefined' ? USERS : []).filter(u => u.active !== false && !/@former\.papertrail\.invalid$/i.test(u.email || ''));
     const rows = users.map(u => { const r = recs[u.id], live = r && r.status === 'running' && Date.now() - (r.at || 0) < 3 * 60000;
-      const state = u.role === 'user' ? ['No Outlook', 'User role, so there is nothing to sync', ''] : !r ? ['Not started', "Hasn't opened Paper Trail with Outlook connected since the update", ''] :
+      const srv = r && r.src === 'server', fresh = srv && Date.now() - (r.at || 0) < 30 * 60000;
+      const state = u.role === 'user' ? ['No Outlook', 'User role, so there is nothing to sync', ''] :
+        srv ? (r.status === 'error' ? ['Stopped', r.err || 'Outlook returned an error', 'bad'] : !fresh ? ['Server sync not running', `Last ran ${rel(r.at)}. Check the paper-trail-mail schedule in Supabase.`, 'bad'] :
+          r.done ? ['Up to date', 'Synced by the server, within seconds', 'ok'] : ['Catching up', `Server is working through older email: up to ${r.since ? fmtDate(ymd(new Date(r.since))) : 'the start'}`, 'run']) :
+        !r ? ['Not started', "Hasn't opened Paper Trail with Outlook connected since the update", ''] :
         r.status === 'no_outlook' ? ['Outlook not connected', 'Ask them to connect Outlook in Settings → My connections', 'bad'] :
         r.status === 'error' ? ['Stopped', r.err || 'Outlook returned an error', 'bad'] :
         r.done ? ['Up to date', `Checked through ${r.since ? fmtDate(ymd(new Date(r.since))) : 'today'}`, 'ok'] :
@@ -6875,10 +6892,12 @@ async function mailTeamModal(){
       return `<tr><td><b>${esc(u.name || u.email)}</b></td><td><span class="chip ${state[2]}">${esc(state[0])}</span><div class="sub">${esc(state[1])}</div></td><td class="num">${r ? (r.n || 0).toLocaleString() : '—'}</td><td class="num">${r ? (r.saved || 0).toLocaleString() : '—'}</td><td class="sub">${r && r.at ? rel(r.at) : '—'}</td></tr>`; }).join('');
     box.innerHTML = `<table class="tbl mst"><thead><tr><th>Person</th><th>Where they are</th><th class="num">Emails checked</th><th class="num">Saved</th><th>Last seen</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="sub">No teammates found.</td></tr>'}</tbody></table>`;
   };
-  openModal('Team email history', `<p class="sub">Each person's Paper Trail works through their own Outlook while it's open. "Emails checked" is everything it has looked at; "Saved" is how many were with contacts. This refreshes on its own.</p><div id="mailTeam"><p class="sub">Loading…</p></div>`, null, null, {wide: true});
+  openModal('Team email history', `<p class="sub">Once the server sync is set up, it reads everyone's Outlook on its own, even when Paper Trail is closed. Before that, each person's Paper Trail works through their own Outlook while it's open. "Emails checked" is everything it has looked at; "Saved" is how many were with contacts. This refreshes on its own.</p><div id="mailTeam"><p class="sub">Loading…</p></div>`, null, null, {wide: true});
   await draw(); const iv = setInterval(() => { if (!$('#mailTeam')) return clearInterval(iv); draw(); }, 10000);
 }
-const mailSyncTxt = () => { const st = mailSyncState(); return !st.since ? 'Not started yet. It starts on its own a few seconds after Paper Trail opens.' : st.done ? `Up to date (checked ${(st.n || 0).toLocaleString()} emails).` : `Working through your Outlook: up to ${fmtDate(ymd(new Date(st.since)))} so far. It carries on while Paper Trail is open.`; };
+const mailSyncTxt = () => { const st = mailSyncState();
+  if (MAILSRV) return MAILSRV.err ? `The server sync stopped: ${MAILSRV.err}` : MAILSRV.done ? 'Synced automatically: new emails show up within seconds, even when Paper Trail is closed.' : `Synced automatically. Catching up on older email: up to ${MAILSRV.since ? fmtDate(ymd(new Date(MAILSRV.since))) : 'the start'} so far.`;
+  return !st.since ? 'Not started yet. It starts on its own a few seconds after Paper Trail opens.' : st.done ? `Up to date (checked ${(st.n || 0).toLocaleString()} emails).` : `Working through your Outlook: up to ${fmtDate(ymd(new Date(st.since)))} so far. It carries on while Paper Trail is open.`; };
 // an email Paper Trail sent (or auto-sent) is already on the timeline, just without Outlook's message id:
 // same subject, sent within 15 minutes of each other
 const subjKey = t => String(t || '').split('\n')[0].replace(/^(Sent|Received):\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -7129,18 +7148,26 @@ async function emailFindMine(b){
 const emailNotMine = b => b.by && b.by !== ME.id ? `${pname(b.by)} saved this email from their Outlook and it isn't in yours, so only the part Paper Trail saved is shown.` : "This email isn't in your Outlook anymore (it may have been moved or deleted), so only the part Paper Trail saved is shown.";
 async function emailOpen(d){
   const b = emailBase(d); if (!b) return;
-  Object.keys(EMV).forEach(k => delete EMV[k]); Object.assign(EMV, b, {loading: !!(b.mid && MCP), html: '', files: []});
+  const srvOk = !!(b.aid && b.mid && live && !DEMO && SUPA);
+  Object.keys(EMV).forEach(k => delete EMV[k]); Object.assign(EMV, b, {loading: !!(b.mid && (MCP || srvOk)), html: '', files: []});
   emailPaint();
   if (!EMV.loading) return;
   const want = b.mid; let uri = want;
   try {
-    if (b.aid && b.by && b.by !== ME.id) { uri = await emailFindMine(b); if (EMV.mid !== want) return; if (!uri) { EMV.note = emailNotMine(b); EMV.loading = false; if ($('#emv')) emailPaint(); return; } }
+    // saved emails open live from whichever teammate's mailbox they're in (the server reads it), so anyone can read any
+    // of them, formatting and pictures included; your own Outlook is the fallback
+    let sv = null;
+    if (srvOk) { try { const {data} = await SUPA.sb.functions.invoke('mail-sync', {body: {mode: 'view', aid: b.aid}}); if (data && (data.body || data.bodyPreview)) sv = data; } catch {} }
+    if (EMV.mid !== want) return;
+    if (!sv && !MCP) { EMV.loading = false; if ($('#emv')) emailPaint(); return; }
+    if (sv) { EMV.srv = true; EMV.files = sv.files || []; if (sv.cids && Object.keys(sv.cids).length) EMV.cids = sv.cids; }
+    if (!sv && b.aid && b.by && b.by !== ME.id) { uri = await emailFindMine(b); if (EMV.mid !== want) return; if (!uri) { EMV.note = emailNotMine(b); EMV.loading = false; if ($('#emv')) emailPaint(); return; } }
     let r;
-    try { r = await MCP.callTool(MS, 'read_resource', {uri}, {cache: {staleTime: 300000, gcTime: 3600000}}); }
+    if (!sv) try { r = await MCP.callTool(MS, 'read_resource', {uri}, {cache: {staleTime: 300000, gcTime: 3600000}}); }
     catch (e) { if (!(b.aid && MAILBOX_MISS.test(String(e && e.message || '')) && uri === want)) throw e;
       uri = await emailFindMine(b); if (EMV.mid !== want) return; if (!uri) { EMV.note = emailNotMine(b); EMV.loading = false; if ($('#emv')) emailPaint(); return; }
       r = await MCP.callTool(MS, 'read_resource', {uri}, {cache: {staleTime: 300000, gcTime: 3600000}}); }
-    let p = r && r.payload; if (!p || typeof p !== 'object') { for (const x of (r && r.content) || []) if (x.type === 'text') { const o = splitJson(x.text)[0]; if (o) { p = o; break; } } }
+    let p = sv; if (!sv) { p = r && r.payload; if (!p || typeof p !== 'object') { for (const x of (r && r.content) || []) if (x.type === 'text') { const o = splitJson(x.text)[0]; if (o) { p = o; break; } } } }
     if (EMV.mid !== want) return;
     if (p) {
       EMV.uri = uri;
@@ -7150,11 +7177,11 @@ async function emailOpen(d){
       if (Array.isArray(p.ccRecipients)) EMV.cc = p.ccRecipients.map(nm).filter(Boolean);
       if (p.subject) EMV.subject = p.subject;
       const t = Date.parse(p.sentDateTime || p.receivedDateTime || ''); if (t) EMV.at = t;
-      if (p.webLink && /^https:\/\//i.test(p.webLink)) EMV.web = p.webLink;
+      if (p.webLink && /^https:\/\//i.test(p.webLink) && (!sv || b.by === ME.id)) EMV.web = p.webLink;
       if (p.body && typeof p.body.content === 'string' && p.body.content.trim()) {
         if (/html/i.test(p.body.contentType || '')) EMV.html = p.body.content; else EMV.text = p.body.content;
       } else if (p.bodyPreview && p.bodyPreview.length > (EMV.text || '').length) EMV.text = p.bodyPreview;
-      if ((p.hasAttachments || /\bcid:/i.test(EMV.html)) && MCP.graph) { try {
+      if (!sv && (p.hasAttachments || /\bcid:/i.test(EMV.html)) && MCP.graph) { try {
         const a = await MCP.callTool(MS, 'list_attachments', {uri}); const all = (a && a.payload && a.payload.value) || [];
         if (EMV.mid === want) EMV.files = all.filter(f => !f.isInline);
         // pictures inside the email (signature logos, pasted screenshots) are stored as hidden attachments: fetch them so they show
@@ -9577,8 +9604,11 @@ const A = {
     const sj = $('#draftSubj'); if (sj) sj.value = /^re:/i.test(e.subject || '') ? e.subject : 'Re: ' + (e.subject || '');
   },
   emailFile: async d => {
-    if (!MCP || !MCP.graph || !EMV.mid) return;
-    try { toast('Downloading…'); const r = await MCP.callTool(MS, 'get_attachment', {uri: EMV.mid, id: d.id}); const f = r && r.payload; if (!f || !f.contentBytes) throw 0;
+    if (!EMV.mid || (!EMV.srv && (!MCP || !MCP.graph))) return;
+    try { toast('Downloading…'); let f;
+      if (EMV.srv) { const {data} = await SUPA.sb.functions.invoke('mail-sync', {body: {mode: 'file', aid: EMV.aid, fileId: d.id}}); f = data; }
+      else { const r = await MCP.callTool(MS, 'get_attachment', {uri: EMV.uri || EMV.mid, id: d.id}); f = r && r.payload; }
+      if (!f || !f.contentBytes) throw 0;
       const bin = atob(f.contentBytes); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       const url = URL.createObjectURL(new Blob([u8], {type: f.contentType || 'application/octet-stream'})); const a = document.createElement('a'); a.href = url; a.download = f.name || 'attachment'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch { toast("Couldn't download that file. Try opening the email in Outlook.", 'bad'); }
