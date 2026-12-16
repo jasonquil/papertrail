@@ -1710,6 +1710,7 @@ html[data-look="inlet"] .mcal{display:none}
 .ndp-pay .ndp-other{width:200px;height:36px}
 .ndp-pay .ndp-other[hidden]{display:none}
 .mst td{vertical-align:top}.mst .chip.run{background:var(--accent-soft,#e1f1ed)}.mst td .sub{font-size:.8rem;margin-top:2px}
+.rhpush{margin-left:auto;font-size:.85rem;color:var(--muted);display:inline-flex;align-items:center;gap:6px}.rhpush select{width:auto}
 .ndp-cardadd{margin-top:8px;font-size:.85rem}.ndp-cardadd[hidden]{display:none}
 .ndp-card{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.ndp-card[hidden]{display:none}.ndp-card .ndp-card-note{grid-column:1/-1;margin:0}
 @media (max-width:640px){.ndp-card{grid-template-columns:1fr 1fr}}
@@ -3404,10 +3405,11 @@ const roleName = r => r === 'admin' ? 'Admin' : r === 'user' ? 'User' : 'Manager
 const noMail = () => !!(SUPA && !DEMO && ME.role === 'user');
 // Quick Email: on your menu when you turn it on in Settings → Appearance (off unless you do)
 const opsOn = () => LOOK.quickEmail === 'show';
+function syncRhNav(){ const i = VIEWS.findIndex(v => v[0] === 'remhelp'), on = booted && isJason(); if (on && i < 0) VIEWS.splice(VIEWS.findIndex(v => v[0] === 'reminders') + 1, 0, ['remhelp', 'Reminder helper', 'mail']); else if (!on && i > -1) VIEWS.splice(i, 1); }
 function syncOpsNav(){ const i = VIEWS.findIndex(v => v[0] === 'qemail'); if (opsOn() && i < 0) VIEWS.push(['qemail', 'Quick Email', 'mail']); else if (!opsOn() && i > -1) VIEWS.splice(i, 1); }
 function navHtml(){
-  syncOpsNav();
-  const badge = {hdwd: booted ? hdwdDue().length : 0, journeys: booted ? journeyDue().filter(({e, s}) => !autoWillSend(e, s)).length : 0, today: booted ? asToday(() => todayAtt().length) : 0, reminders: booted ? L('tasks').filter(k => !k.done && isDate(k.due) && k.due <= today() && (ME.id ? k.assigneeId === ME.id : true)).length : 0};   // always just yours, whatever Mine/Everyone is set to
+  syncOpsNav(); syncRhNav();
+  const badge = {remhelp: booted && isJason() ? L('tasks').filter(k => !k.done && isDate(k.due) && k.due <= today() && k.assigneeId === ME.id && k.companyId).length : 0, hdwd: booted ? hdwdDue().length : 0, journeys: booted ? journeyDue().filter(({e, s}) => !autoWillSend(e, s)).length : 0, today: booted ? asToday(() => todayAtt().length) : 0, reminders: booted ? L('tasks').filter(k => !k.done && isDate(k.due) && k.due <= today() && (ME.id ? k.assigneeId === ME.id : true)).length : 0};   // always just yours, whatever Mine/Everyone is set to
   { const n = booted && ME.id ? L('tasks').filter(k => !k.done && isDate(k.due) && k.due <= today() && k.assigneeId === ME.id).length : 0; const tt = (n ? `(${n}) ` : '') + 'Paper Trail'; if (document.title !== tt) document.title = tt; }   // your due reminders, in the browser tab
   const MT = ['today', 'reminders', 'pipeline', 'companies'];
   const curK = ui.view === 'company' ? 'companies' : ui.view === 'opp' ? 'pipeline' : ui.view;
@@ -7524,7 +7526,7 @@ function draftModal(col, id, purpose, jopt, toAddr){
   if (jopt && jopt.companyId) companyId = jopt.companyId;
   ui.draftFiles = []; ui.blankList = []; ui.blankVals = {}; ui.blankDefs = {}; ui.blankLabels = {}; ui.blankSubj = null;   // a new email starts with no blanks filled
   ui.draftHtml = true;
-  ui.draft = {col, id, companyId, contactId: contact?.id || '', toAddr: (toAddr && contact && ctAddrs(contact).includes(toAddr.toLowerCase())) ? toAddr : ctMail(contact), dealId: col === 'deals' ? id : (jopt && jopt.dealId) || (ui.draftCtx && ui.draftCtx.dealId) || '', journey: jopt && jopt.journey, hdwd: jopt && jopt.hdwd, remId: (ui.draftCtx && ui.draftCtx.remId) || ''}; ui.sendOk = false;   // (the editor is the message box from the start, so writing from scratch counts)
+  ui.draft = {col, id, companyId, contactId: contact?.id || '', toAddr: (toAddr && contact && ctAddrs(contact).includes(toAddr.toLowerCase())) ? toAddr : ctMail(contact), dealId: col === 'deals' ? id : (jopt && jopt.dealId) || (ui.draftCtx && ui.draftCtx.dealId) || '', journey: jopt && jopt.journey, hdwd: jopt && jopt.hdwd, remId: (ui.draftCtx && ui.draftCtx.remId) || '', rh: !!(ui.draftCtx && ui.draftCtx.rh)}; ui.sendOk = false;   // (the editor is the message box from the start, so writing from scratch counts)
   const contacts = companyId ? gr(companyId).contacts : (contact ? [contact] : []);
   const tpls = templates();
   let pick = '';
@@ -7888,9 +7890,10 @@ async function sendMail(){
     if (ui.draft.journey) { await jSetStep(ui.draft.journey.eid, ui.draft.journey.idx, 'sent'); ui.jClaimBy = null; }
     if (ui.draft.hdwd) await hdwdMark(ui.draft.hdwd.dealId, 'sent', !!$('#hd10Btn[aria-pressed="true"]'));
     await emailJourneyAfterSend();
-    const remId = ui.draft && ui.draft.remId;
-    ui.cmpNoKeep = true; draftDrop(ui.draftKey); closeModal(); toast('Email sent');
-    if (remId && S.tasks[remId] && remHelpOn()) setTimeout(() => remNextModal(remId), 60);   // sent for a reminder: offer to check it off and set the next one
+    const remId = ui.draft && ui.draft.remId, rh = ui.draft && ui.draft.rh;
+    ui.cmpNoKeep = true; draftDrop(ui.draftKey); closeModal();
+    if (rh && remId && S.tasks[remId]) await rhPushOut(remId, true);
+    else { toast('Email sent'); if (remId && S.tasks[remId] && remHelpOn()) setTimeout(() => remNextModal(remId), 60); }   // sent for a reminder: offer to check it off and set the next one
   } catch(e){
     if (jr && !mailed) jRelease(jr.eid);   // not sent: let it go so it can be sent later
     if (mailed) { ui.cmpNoKeep = true; draftDrop(ui.draftKey); closeModal(); toast('Email sent, but part of saving it afterwards failed. Check the timeline.', 'bad'); return; }
@@ -8346,6 +8349,84 @@ V.hdwd = () => {
     + (soon.length ? `<section class="panel"><div class="ph"><h3>Coming up</h3><span class="sub">the day after their service</span></div>${table(soon, x => `<span class="chip">${fmtDate(x.due)}</span>${canWrite ? `<button class="btn sm ghost" data-act="hdResched" data-id="${x.d.id}">Rescheduled?</button>` : ''}`)}</section>` : '')
     + (!tpls.length && canWrite ? `<div class="mailbar warn"><span>Add your HDWD templates (with each office's Google review link and ZIP codes) before sending.</span><button class="btn sm" data-act="hdTab" data-t="templates">Set up templates</button></div>` : '');
   return head('HDWD: How Did We Do', 'Google review emails, the day after each purge. Every one waits for you to review and send.', searchBox('Search') + segs + mineSeg()) + bodyHtml;
+};
+
+// ---------- Reminder helper (Jason only): your reminders due today and overdue, each with its follow-up email ready ----------
+// Review & send (or tick several and send them in one go, like HDWD); once an email goes out the reminder moves out a week
+const rhDays = () => Math.max(1, +prefGet('rhPush', 7) || 7);
+const rhSel = () => ui.rhSel || (ui.rhSel = new Set());
+function rhContact(k){
+  const deal = k.dealId && S.deals[k.dealId]; if (deal) return hdwdContact(deal);
+  if (k.contactId && S.contacts[k.contactId]) return k.contactId;
+  return (L('contacts').filter(c => c.companyId === k.companyId).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).find(c => ctMail(c)) || {}).id || '';
+}
+function rhList(){
+  return L('tasks').filter(k => !k.done && isDate(k.due) && k.due <= today() && k.assigneeId === ME.id).map(k => {
+    const co = k.companyId && S.companies[k.companyId], ct = co ? rhContact(k) : '', sg = co ? remSuggest(k) : null;
+    const tid = k.rhTpl && S.templates[k.rhTpl] && !S.templates[k.rhTpl].deleted ? k.rhTpl : sg ? sg.id : '';
+    return {k, co, ct, sg, tid, tpl: tid ? S.templates[tid] : null};
+  }).sort((a, b) => a.k.due.localeCompare(b.k.due) || String(a.co && a.co.name || '').localeCompare(String(b.co && b.co.name || '')));
+}
+const rhOk = x => !!(x.co && x.tpl && x.ct && S.contacts[x.ct] && ctMail(S.contacts[x.ct]));
+async function rhPushOut(id, sent){
+  const k = S.tasks[id]; if (!k) return; const prev = k.due, nd = addDays(today(), rhDays());
+  if (await patch('tasks', id, {due: nd})) { rhSel().delete(id); toast(`${sent ? 'Email sent. ' : ''}“${k.title}” moved to ${fmtDate(nd)}`, '', {label: 'Undo', fn: () => patch('tasks', id, {due: prev})}); }
+}
+function rhOpen(id){
+  const x = rhList().find(r => r.k.id === id); if (!x) return;
+  if (!x.co) { toast('This reminder isn\'t on an account, so there\'s no one to email.', 'bad'); return; }
+  ui.draftCtx = {dealId: x.k.dealId || '', remId: id, rh: true};
+  try { if (x.ct && S.contacts[x.ct]) draftModal('contacts', x.ct, x.tid ? 'tpl:' + x.tid : null); else draftModal('companies', x.k.companyId, x.tid ? 'tpl:' + x.tid : null); } finally { ui.draftCtx = null; }
+}
+function rhBulkAsk(){
+  const ids = [...rhSel()].filter(id => S.tasks[id]); if (!ids.length) return;
+  if (!MCP) { toast(mcpMsg(), 'bad'); return; }
+  openModal(`Send ${ids.length} follow-up email${ids.length === 1 ? '' : 's'}?`, `<p>Each one goes out from your Outlook, one after another, written exactly as <b>Review &amp; send</b> would write it (with your signature).</p>
+    <ul class="sub" style="margin:0;padding-left:18px"><li>Each reminder then moves out ${rhDays()} days.</li><li>One that's missing something it needs (a blank it can't fill in) is left on the list for you.</li></ul>`,
+    `Send ${ids.length}`, () => { setTimeout(() => rhBulkSend(ids), 50); });
+}
+async function rhBulkSend(ids){
+  const wait = ms => new Promise(ok => setTimeout(ok, ms)); let sent = 0; const held = []; ui.rhStop = false;
+  document.documentElement.classList.add('hd-bulk');
+  try {
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i], k = S.tasks[id], nm = (k && cname(k.companyId)) || 'Reminder';
+      if (ui.rhStop) { held.push(...ids.slice(i).map(j => `${cname(S.tasks[j]?.companyId) || 'Reminder'}: not sent (you stopped)`)); break; }
+      ui.rhBusy = `Sending ${i + 1} of ${ids.length}…`; render();
+      if (!k || k.done || k.due > today()) continue;
+      rhOpen(id); await wait(120);
+      if (!$('#mform .cmp')) { held.push(`${nm}: the email couldn't be put together`); continue; }
+      const bl = cmpBlankNames(); if (bl.length) { held.push(`${nm}: it's missing ${bl.join(', ')}`); ui.cmpNoKeep = true; closeModal(); continue; }
+      await sendMail();
+      if ($('#mform .cmp')) { const note = ($('#dNote')?.textContent || '').trim(); held.push(`${nm}: ${note || 'it did not send'}`); ui.cmpNoKeep = true; closeModal(); }
+      else { sent++; rhSel().delete(id); }
+      await wait(300);
+    }
+  } finally { document.documentElement.classList.remove('hd-bulk'); ui.rhBusy = null; ui.rhStop = false; render(); }
+  if (held.length) openModal(`Sent ${sent} of ${ids.length}`, `<p class="sub">These are still on the list:</p><ul style="margin:0;padding-left:18px">${held.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`, null, null);
+  else toast(`Sent ${sent} follow-up email${sent === 1 ? '' : 's'}. Each reminder moved out ${rhDays()} days.`);
+}
+V.remhelp = () => {
+  if (!isJason()) { ui.view = 'reminders'; return V.reminders(); }
+  const all = rhList().filter(x => match(ui.q, x.co ? x.co.name : '', x.k.title, x.ct ? pname_(S.contacts[x.ct]) : '', x.tpl ? x.tpl.name : ''));
+  const sel = rhSel(); for (const id of [...sel]) if (!all.some(x => x.k.id === id && rhOk(x))) sel.delete(id);
+  const ok = all.filter(rhOk), tpls = templates();
+  const tplPick = x => `<select class="hdpick" data-change="rhTpl" data-id="${x.k.id}" aria-label="Email for ${esc(x.k.title)}"><option value="">${x.tid ? '' : 'Pick an email…'}</option>${tpls.map(t => `<option value="${t.id}"${t.id === x.tid ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`;
+  const why = x => !x.co ? '<span class="chip warn">Not on an account</span>' : !x.ct ? '<span class="chip warn">No contact</span>' : !ctMail(S.contacts[x.ct]) ? '<span class="chip warn">Contact has no email</span>' : !x.tpl ? '<span class="chip warn">Pick an email</span>' : '';
+  const late = d => d < today() ? `<span class="chip warn">${fmtDate(d)}</span>` : '<span class="chip">Today</span>';
+  const rows = all.map(x => `<tr${sel.has(x.k.id) ? ' class="sel"' : ''}><td class="hd-ck">${rhOk(x) ? `<input type="checkbox" data-change="rhPick" data-id="${x.k.id}"${sel.has(x.k.id) ? ' checked' : ''}${ui.rhBusy ? ' disabled' : ''} aria-label="Pick ${esc(x.k.title)}">` : ''}</td>
+    <td>${x.co ? `<button class="lnk" data-act="open" data-col="companies" data-id="${x.k.companyId}"><b>${esc(x.co.name)}</b></button>` : '<b>—</b>'}<div class="sub">${esc(x.k.title)}</div></td>
+    <td>${late(x.k.due)}</td>
+    <td>${x.ct && S.contacts[x.ct] ? `${esc(pname_(S.contacts[x.ct]))}<div class="sub small">${esc(ctMail(S.contacts[x.ct]) || 'no email')}</div>` : '—'}</td>
+    <td>${x.co ? tplPick(x) : ''}${x.sg && x.tid === x.sg.id ? `<div class="sub small" title="${esc(x.sg.why)}">Suggested</div>` : ''}${why(x)}</td>
+    <td class="jrow-a"><button class="btn sm pri" data-act="rhSend" data-id="${x.k.id}"${x.co ? '' : ' disabled'}>${ic('mail')}Review &amp; send</button><button class="btn sm ghost" data-act="rhLater" data-id="${x.k.id}" title="Move it out ${rhDays()} days without emailing">Push out</button><button class="btn sm ghost" data-act="taskDone" data-id="${x.k.id}">Done</button></td></tr>`).join('');
+  const bulk = ok.length ? `<div class="jbulk hdbulk" role="toolbar" aria-label="Send several">${ui.rhBusy ? `<b>${esc(ui.rhBusy)}</b><span style="flex:1"></span><button class="btn sm" data-act="rhStop">Stop after this one</button>`
+    : sel.size ? `<b>${sel.size} picked</b><button class="btn sm pri" data-act="rhBulk">${ic('mail')}Send ${sel.size}</button><span style="flex:1"></span><button class="btn sm ghost" data-act="rhNone">Clear</button>`
+    : `<span class="sub">Tick the ones you want, or the box at the top for all ${ok.length}, to send them in one go.</span>`}</div>` : '';
+  const push = `<label class="rhpush">After sending, move the reminder out <select data-change="rhDays" aria-label="Days">${[3, 5, 7, 10, 14].map(n => `<option value="${n}"${n === rhDays() ? ' selected' : ''}>${n} days</option>`).join('')}</select></label>`;
+  const body = all.length ? `<section class="panel"><div class="ph"><h3>Ready to send</h3><span class="chip warn">${all.length}</span></div>${bulk}<div class="tbl"><table><thead><tr><th class="hd-ck">${ok.length ? `<input type="checkbox" data-change="rhAll"${ok.every(x => sel.has(x.k.id)) ? ' checked' : ''}${ui.rhBusy ? ' disabled' : ''} aria-label="Pick all">` : ''}</th><th>Account and reminder</th><th>Due</th><th>To</th><th>Email</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`
+    : `<section class="panel">${emptyState('All caught up', 'Your reminders show up here on the day they\'re due, with a follow-up email ready to go.')}</section>`;
+  return head('Reminder helper', 'Your reminders due today and overdue, each with its follow-up email ready. Only you can see this.', searchBox('Search') + push) + body;
 };
 
 // ---------- HDWD: the service moved to another day (the email then waits for the day after the new date) ----------
@@ -9214,6 +9295,11 @@ const A = {
   hdTab: d => { ui.hdTab = d.t; render(); },
   hdSend: d => hdwdOpen(d.id),
   hdBulk: () => hdBulkAsk(),
+  rhSend: d => rhOpen(d.id),
+  rhLater: d => rhPushOut(d.id, false),
+  rhBulk: () => rhBulkAsk(),
+  rhStop: () => { ui.rhStop = true; toast('Stopping after this one'); },
+  rhNone: () => { rhSel().clear(); render(); },
   hdBulkStop: () => { ui.hdStop = true; ui.hdBusy = 'Stopping after this one…'; render(); },
   hdSelNone: () => { hdSel().clear(); render(); },
   hd10: () => { const b = $('#hd10Btn'), ed = $('#draftHtml'); if (!b || !ed) return; const on = b.getAttribute('aria-pressed') === 'true';
@@ -9637,6 +9723,10 @@ const CHANGE = {
       const auto = s_.dataset.auto === '1';
       if (!s_.value || auto) { const v = fill[k] || ''; if (s_.tagName === 'SELECT') s_.value = [...s_.options].some(op => op.value === v) ? v : ''; else mselSet(s_.closest('.msel'), v); s_.dataset.auto = s_.value ? '1' : ''; } } feeWrap(); },
   dfSvcPick: el => { el.dataset.auto = ''; if (el.name === 'service') feeWrap(); },
+  rhTpl: el => { patch('tasks', el.dataset.id, {rhTpl: el.value || ''}); },
+  rhDays: el => { prefSet('rhPush', +el.value || 7); render(); },
+  rhPick: el => { const s = rhSel(); el.checked ? s.add(el.dataset.id) : s.delete(el.dataset.id); render(); },
+  rhAll: el => { const s = rhSel(); const ok = rhList().filter(rhOk).map(x => x.k.id); if (el.checked) ok.forEach(id => s.add(id)); else s.clear(); render(); },
   ndpPay: el => { const box = el.closest('.ndp-pay'), o = box && box.querySelector('.ndp-other'); const cc = $('#ndpCard'), add = $('#ndpCardAdd'); if (cc && el.checked) { const card = el.value === 'Credit card';
       if (card) { cc.hidden = false; cc.querySelector('[name=cc_num]')?.focus(); } else if (!cc.dataset.held) cc.hidden = true;   // a card added to hold the spot stays open
       if (add) add.hidden = !cc.hidden; }
