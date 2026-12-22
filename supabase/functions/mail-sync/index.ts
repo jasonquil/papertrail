@@ -159,17 +159,23 @@ async function syncOne(p: Rec, until: number) {
       n += items.length;
       const last = items.length ? Date.parse(items[items.length - 1].receivedDateTime || "") || 0 : 0;
       since = Math.max(since, last); next = r["@odata.nextLink"] || "";
-      await save("meta", key, { ...base, status: next ? "running" : "idle", since, next, done: !next, n, saved, err: "", at: Date.now() });
       if (!next) break;
+      // a long catch-up saves its place every 10 pages, so a stopped run picks up close to where it was
+      if (pages % 10 === 9) await save("meta", key, { ...base, status: "running", since, next, done: false, n, saved, err: "", at: Date.now() });
     }
   } catch (e) { err = String((e as Error).message || e); }
-  await save("meta", key, { ...base, status: err ? "error" : next ? "running" : "idle", since, next, done: !next && !err, n, saved, err, at: Date.now() });
+  // every open Paper Trail used to hear about this write every 5 minutes for everyone; now it's only written when
+  // something changed, plus once every 10 minutes so the app can tell the server sync is still running
+  const rec = { ...base, status: err ? "error" : next ? "running" : "idle", since, next, done: !next && !err, n, saved, err };
+  const same = ["status", "since", "next", "done", "saved", "err", "src", "email", "name"].every((k) => (st as Rec)[k] === (rec as Rec)[k]);
+  if (!same || Date.now() - (+st.at || 0) > 10 * 60000) await save("meta", key, { ...rec, at: Date.now() });
   return { who: p.email, err, more: !!next };
 }
 
 // ---------- the pings (Graph change notifications) ----------
 async function renewPings(ps: Rec[]) {
   const subs: Rec = (await one("meta", "mailsubs")) || {};
+  const before = JSON.stringify(subs);
   const cs = await clientState(), out: string[] = [];
   const exp = () => new Date(Date.now() + SUB_HOURS * 3600e3).toISOString();
   for (const p of ps) {
@@ -185,8 +191,41 @@ async function renewPings(ps: Rec[]) {
     } catch (e) { subs[p.id] = { ...(s || {}), err: String((e as Error).message || e), errAt: Date.now() }; out.push(`${p.email}: ${(e as Error).message}`); }
   }
   for (const id of Object.keys(subs)) if (!ps.some((p) => p.id === id)) { try { if (subs[id].id) await graph(`/subscriptions/${subs[id].id}`, { method: "DELETE" }); } catch { /* already gone */ } delete subs[id]; }
-  await save("meta", "mailsubs", subs);
+  if (JSON.stringify(subs) !== before) await save("meta", "mailsubs", subs);
   return out;
+}
+
+// ---------- a contact added (or given a new email) after their emails went by ----------
+// The regular sync only reads new mail, so emails a teammate traded with someone before they were a contact would never
+// show. When a contact is added or changed, look up that address in every mailbox and save what's there (like Spiro).
+const BF_START = "2026-12-01T00:00:00Z";   // the first run catches contacts added since the browser syncs began
+export async function backfill(ps: Rec[], until: number) {
+  const st: Rec = (await one("meta", "mailbf")) || { at: BF_START, queue: [] };
+  const queue: string[] = Array.isArray(st.queue) ? st.queue : [];
+  let at = String(st.at || BF_START), err = "", done = +st.done || 0;
+  // contacts changed since last time (oldest first, so a long list is worked through over a few runs)
+  for (let i = 0; i < 20; i++) {
+    const { data, error } = await sb.from("records").select("updated_at,email:data->>email,email2:data->>email2").eq("col", "contacts").gt("updated_at", at).order("updated_at", { ascending: true }).limit(500);
+    if (error) throw new Error("Reading contacts: " + error.message);
+    for (const c of data || []) { for (const a of [c.email, c.email2]) { const e = String(a || "").trim().toLowerCase(); if (okAddr(e) && !queue.includes(e)) queue.push(e); } at = c.updated_at; }
+    if (!data || data.length < 500) break;
+  }
+  const team = new Set(ps.map((p) => String(p.email).toLowerCase()));
+  while (queue.length && Date.now() < until && !err) {
+    const a = queue[queue.length - 1];   // newest first: the contacts people just added are the ones they're looking at
+    if (!team.has(a) && !/@allpointsprotects\.com$/i.test(a)) {
+      for (const p of ps) {
+        let url = `/users/${encodeURIComponent(p.email)}/messages?$search=${encodeURIComponent(`"${a.replace(/"/g, "")}"`)}&$top=100&${SEL}`;
+        try { for (let pg = 0; url && pg < 10; pg++) { const r = await graph(url); await saveBatch(p, r.value || []); url = r["@odata.nextLink"] || ""; } }
+        catch (e) { if ((e as Rec).status === 403 && SEL.includes("bodyPreview")) { SEL = SEL.replace(",bodyPreview", ""); err = "retry"; break; } if (![404, 400].includes((e as Rec).status)) { err = String((e as Error).message || e); break; } }
+      }
+    }
+    if (err === "retry") { err = ""; continue; }
+    if (!err) { queue.pop(); done++; }
+  }
+  const nextBf = { at, queue, done, err };
+  if (JSON.stringify(nextBf) !== JSON.stringify({ at: st.at, queue: st.queue || [], done: +st.done || 0, err: st.err || "" })) await save("meta", "mailbf", nextBf);
+  return { left: queue.length, err };
 }
 
 export async function runCron() {
@@ -195,7 +234,8 @@ export async function runCron() {
   const pingErrs = await renewPings(ps).catch((e) => [String(e.message || e)]);
   const results = [];
   for (const p of ps) { if (Date.now() > until) break; results.push(await syncOne(p, until)); }
-  return { results, pingErrs };
+  const bf = Date.now() < until ? await backfill(ps, until).catch((e) => ({ left: -1, err: String(e.message || e) })) : null;
+  return { results, pingErrs, backfill: bf };
 }
 
 async function onNotify(body: Rec) {

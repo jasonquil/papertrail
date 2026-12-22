@@ -2038,7 +2038,6 @@ table.p-t{width:100%;border-collapse:collapse;margin-top:14px}
   </div>
 </main>
 </div></template>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
 <script>
 (() => {
@@ -2187,15 +2186,29 @@ const fmtDate = s => { if (!isDate(s)) return '—'; const y = new Date().getFul
 const fmtDateY = s => { if (!isDate(s)) return '—'; return parseYmd(s).toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}); };   // always shows the year
 const daysSince = ts => Math.floor((Date.now() - ts) / 864e5);
 const rel = ts => { if (!ts) return ''; const m = Math.floor((Date.now()-ts)/6e4); if (m < 1) return 'just now'; if (m < 60) return m+'m ago'; const h = Math.floor(m/60); if (h < 24) return h+'h ago'; const d = Math.floor(h/24); if (d < 7) return d+'d ago'; return fmtDate(ymd(new Date(ts))); };
-const money = n => '$' + Math.round(+n || 0).toLocaleString('en-US');
-const money2 = n => (+n || 0).toLocaleString('en-US', {style:'currency', currency:'USD'});
+const NF0 = new Intl.NumberFormat('en-US'), NF2 = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});   // made once: making one per number was most of the Quotes page's time
+const money = n => '$' + NF0.format(Math.round(+n || 0));
+const money2 = n => NF2.format(+n || 0);
 const moneyShort = n => { n = +n||0; if (Math.abs(n) >= 1e6) return '$'+(n/1e6).toFixed(n%1e6?1:0)+'M'; if (Math.abs(n) >= 1e3) return '$'+(n/1e3).toFixed(n%1e3?1:0)+'k'; return '$'+Math.round(n); };
 const sum = (a,f) => a.reduce((t,x) => t + (+f(x) || 0), 0);
 // a collection as a list of {id, ...record}; built once per change to that collection and handed out as a fresh array
 const LC = {};
 const L = col => { const src = S[col], raw = PX.get(src) || src, v = CV.get(raw) || 0; let c = LC[col];
-  if (!c || c.raw !== raw || c.v !== v) c = LC[col] = {raw, v, arr: Object.entries(raw).map(([id, r]) => ({id, ...r}))};
+  if (!c || c.raw !== raw || c.v !== v) {
+    // a live update hands over a new copy of the whole collection, but almost every record in it is the same one as
+    // before: keep those list items and only make new ones for records that changed
+    const old = c && c.m, m = new Map(), arr = [];
+    for (const id in raw) { const r = raw[id], o = old && old.get(id); const it = o && o.r === r ? o.it : {id, ...r}; m.set(id, {r, it}); arr.push(it); }
+    c = LC[col] = {raw, v, arr, m};
+  }
   return c.arr.slice(); };
+// each collection's version: changes whenever a record in it is added, changed or removed, or the collection is replaced
+const RAWID = new WeakMap(); let rawN = 0, OLDV = 0;
+const colV = c => { const raw = PX.get(S[c]) || S[c] || {}; let i = RAWID.get(raw); if (!i) RAWID.set(raw, i = ++rawN); return i + '.' + (CV.get(raw) || 0); };
+// like memoD, but only redone when one of the named collections changed (an email arriving doesn't redo the HDWD list)
+const memoKey = (key, f) => { let k = null, v; return () => { const kk = key(); if (kk !== k) { k = kk; v = f(); } return v; }; };
+const memoC = (cols, f) => { let base = null; const vals = new Map(); return () => { const b = cols.map(colV).join(',') + '|' + today() + '|' + (ME.id || '') + '|' + AUTOV; if (b !== base) { base = b; vals.clear(); }
+  const m = ui.mine ? 1 : 0; if (!vals.has(m)) vals.set(m, f()); return vals.get(m); }; };
 const COLL = new Intl.Collator(undefined, {sensitivity: 'base', numeric: true});   // much faster than localeCompare on big lists
 const byName = (a,b) => COLL.compare(a.name||'', b.name||'');
 // ---------- "Sort by" on Opportunities, Accounts and Reminders (remembered per person) ----------
@@ -2845,7 +2858,7 @@ const emStray = a => { if (a.type !== 'email' || !a.emailId || !a.companyId || !
   return c.companyId !== a.companyId && !(co && co.parentId && c.companyId === co.parentId) && !(S.companies[c.companyId] && S.companies[c.companyId].parentId === a.companyId); };
 async function oldIdxLoad(){
   if (!live || DEMO || !db || !db.oldIndex) return;
-  try { const o = {}; for (const r of await db.oldIndex()) { const at = +r.at || 0; for (const k of [r.co, r.ct, r.dl]) if (k && at > (o[k] || 0)) o[k] = at; } OLDIDX = o; DV++; schedule(); } catch (e) { console.warn('Paper Trail: older email index', e); }
+  try { const o = {}; for (const r of await db.oldIndex()) { const at = +r.at || 0; for (const k of [r.co, r.ct, r.dl]) if (k && at > (o[k] || 0)) o[k] = at; } OLDIDX = o; OLDV++; DV++; schedule(); } catch (e) { console.warn('Paper Trail: older email index', e); }
 }
 // opening an account or contact pulls in that account's older synced emails (once per session)
 function oldWant(coId){
@@ -2853,20 +2866,33 @@ function oldWant(coId){
   OLDLOADED.add(coId); setTimeout(() => db.oldFor(coId).catch(() => OLDLOADED.delete(coId)), 0);
 }
 const idx = () => idxMemo();
-const idxMemo = (() => { let v = -1, r = null; return () => { if (v !== DV || !r) { r = idxBuild(); v = DV; } return r; }; })();
-function idxBuild(){
-  const by = {}; const g = id => by[id] ??= {contacts:[],deals:[],contracts:[],quotes:[],tasks:[],acts:[]};
-  for (const c of ['contacts','deals','contracts','quotes','tasks']) for (const r of L(c)) if (r.companyId) g(r.companyId)[c].push(r);
+// built in two halves, each redone only when its own records change: an arriving email doesn't regroup every
+// account's contacts and opportunities, and editing an opportunity doesn't re-sort every email
+const IDX_COLS = ['contacts','deals','contracts','quotes','tasks'];
+const idxGroups = memoKey(() => IDX_COLS.map(colV).join(','), () => {
+  const by = {};
+  for (const c of IDX_COLS) for (const r of L(c)) if (r.companyId) (by[r.companyId] ??= {contacts:[],deals:[],contracts:[],quotes:[],tasks:[]})[c].push(r);
+  return by;
+});
+const idxActs = memoKey(() => ['activities','contacts','companies'].map(colV).join(',') + '|' + OLDV, () => {
   const acts = L('activities').filter(a => !isSysAct(a) && !emStray(a)).sort((a,b) => (b.at||0) - (a.at||0));
-  const lastAct = {};
+  const lastAct = {}, byCo = {};
   for (const a of acts) {
-    if (a.companyId) g(a.companyId).acts.push(a);
+    if (a.companyId) (byCo[a.companyId] ??= []).push(a);
     if (a.type === 'stage' || a.type === 'done') continue;
     for (const k of ['companyId','contactId','dealId']) { const v = a[k]; if (v && !lastAct[v]) lastAct[v] = a.at; }
   }
   for (const k in OLDIDX) if (!lastAct[k]) lastAct[k] = OLDIDX[k];   // older synced email that isn't loaded
-  return {by, acts, lastAct, empty:{contacts:[],deals:[],contracts:[],quotes:[],tasks:[],acts:[]}};
+  return {acts, lastAct, byCo};
+});
+const idxMemo = (() => { let kg = null, ka = null, r = null; return () => { const g = idxGroups(), a = idxActs(); if (g !== kg || a !== ka || !r) { kg = g; ka = a; r = idxJoin(g, a); } return r; }; })();
+function idxJoin(groups, A){
+  const by = {}; const g = id => by[id] ??= {contacts:[],deals:[],contracts:[],quotes:[],tasks:[],acts:[]};
+  for (const id in groups) { const x = groups[id]; by[id] = {contacts:x.contacts, deals:x.deals, contracts:x.contracts, quotes:x.quotes, tasks:x.tasks, acts:[]}; }
+  for (const id in A.byCo) g(id).acts = A.byCo[id];
+  return {by, acts: A.acts, lastAct: A.lastAct, empty:{contacts:[],deals:[],contracts:[],quotes:[],tasks:[],acts:[]}};
 }
+const idxBuild = () => idxJoin(idxGroups(), idxActs());
 const gr = id => X.by[id] || X.empty;
 
 const attention = memoD(() => attentionBuild());
@@ -3172,7 +3198,12 @@ const setupBanner = () => ME.id && !setupDone() && !setupLater() ? `<section cla
 
 // ---------- rendering ----------
 let raf = 0;
-function schedule(){ ui.qOnly = false; if (raf) return; raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+let softDraw = false;
+function schedule(){ ui.qOnly = false; softDraw = false; if (raf) return; raf = requestAnimationFrame(() => { raf = 0; const soft = softDraw; softDraw = false; render(soft); }); }
+// a redraw because records came in from the live feed (not because of something you did): if the page comes out exactly
+// the same as what's on screen, it's left in place instead of being rebuilt, so an email arriving for some other account
+// doesn't make the page you're on stutter (and open menus, scroll spots and half-typed boxes stay put)
+function dataSchedule(){ if (raf) return; schedule(); softDraw = true; }
 // search typing: the box updates right away; the list redraws once typing pauses, and skips re-indexing (typing doesn't change any records)
 let qT = 0;
 function qSchedule(){ clearTimeout(qT); qT = setTimeout(() => { if (raf) return; ui.qOnly = true; raf = requestAnimationFrame(() => { raf = 0; render(); }); }, 180); }
@@ -3377,7 +3408,8 @@ function morphKids(a, b){
     morphKids(o, n); });
   for (let i = bc.length; i < ac.length; i++) ac[i].remove();
 }
-function render(){
+let lastMain = null, lastDrawer = null;
+function render(soft){
   if (ui.remKeep && ui.view !== 'reminders') ui.remKeep = null;   // crossed-out reminders clear once you leave the Reminders page
   if (!(ui.qOnly && X)) X = idx(); ui.qOnly = false;
   if ((ptlOn || ptlT) && dataReady()) ptlDone();
@@ -3389,12 +3421,15 @@ function render(){
     theoSync();
     // while someone is typing in Quick Email, a background refresh leaves the page alone (it would knock them out of the box)
     const ae_ = document.activeElement, qeBusy = ui.view === 'qemail' && ae_ && ae_.closest && ae_.closest('#main .qe') && ae_.matches('input, textarea, [contenteditable="true"]');
-    if (!qeBusy) $('#main').innerHTML = `<div class="wrap">${viewHtml()}</div>`;
+    if (!qeBusy) { const mh = `<div class="wrap">${viewHtml()}</div>`, m = $('#main');
+      if (!(soft === true && mh === lastMain && m.firstElementChild)) m.innerHTML = mh;
+      lastMain = mh; }
     const dr = $('#drawer');
     if (ui.detail && S[ui.detail.col][ui.detail.id]) { const body = DETAIL[ui.detail.col](ui.detail.id); const db0 = !dr.hidden && $('#drawerBody');
-      if (db0) db0.innerHTML = body;   // already open: just refresh what's inside, so it doesn't slide in again
-      else { dr.hidden = false; dr.innerHTML = `<div class="scrim" data-act="closeDetail"></div><aside class="drawer" role="dialog" aria-label="Record detail"><div id="drawerBody">${body}</div></aside>`; } }
-    else { dr.hidden = true; dr.innerHTML = ''; }
+      if (db0) { if (!(soft === true && body === lastDrawer)) db0.innerHTML = body; }   // already open: just refresh what's inside, so it doesn't slide in again
+      else { dr.hidden = false; dr.innerHTML = `<div class="scrim" data-act="closeDetail"></div><aside class="drawer" role="dialog" aria-label="Record detail"><div id="drawerBody">${body}</div></aside>`; }
+      lastDrawer = body; }
+    else { dr.hidden = true; dr.innerHTML = ''; lastDrawer = null; }
   });
   ensureProfiles();
 }
@@ -3944,9 +3979,9 @@ V.company = () => {
   } else if (tab === 'activity') body = `<section class="panel">${coActivity(id)}</section>`;
   else if (tab === 'reminders') { const open = g.tasks.filter(k => !k.done).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1); const done = g.tasks.filter(k => k.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
     body = `<section class="panel"><div class="ph"><h3>Open</h3>${W ? `<button class="btn sm pri" data-act="newTask" data-co="${id}">${ic('bell')}Reminder</button>` : ''}</div>${tasksList(open)}</section><section class="panel"><h3>Completed</h3>${done.length ? `<ul class="tasks">${done.map(taskRow).join('')}</ul>` : '<p class="empty-s">Nothing completed yet.</p>'}</section>`; }
-  else if (tab === 'contacts') body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="newContact" data-co="${id}">${ic('plus')}Contact</button>` : ''}</div><div class="tbl"><table><thead><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Mobile</th></tr></thead><tbody>${g.contacts.sort((a, b) => pname_(a).localeCompare(pname_(b))).map(ct => `<tr data-act="open" data-col="contacts" data-id="${ct.id}"><td><b>${esc(pname_(ct))}</b></td><td>${esc(ct.title || '—')}</td><td>${ctMailLink(ct) || '—'}</td><td class="num">${esc(phonePretty(ct.phone || '—'))}</td><td class="num">${esc(phonePretty(ct.mobile || '—'))}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No contacts yet.</td></tr>'}</tbody></table></div>`;
-  else if (tab === 'opps') body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="newDeal" data-co="${id}">${ic('plus')}Opportunity</button>` : ''}</div><div class="tbl"><table><thead><tr><th>Opportunity</th><th>Stage</th><th class="r">Annual projected</th><th class="r">Price quoted</th><th>Service date</th></tr></thead><tbody>${g.deals.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map(d => `<tr data-act="open" data-col="deals" data-id="${d.id}"><td><b>${esc(oppTypeName(d.name) || 'Opportunity')}</b>${d.serviceType || d.service ? `<span class="t2">${esc([d.serviceType, d.service, d.interval].filter(Boolean).join(' · '))}</span>` : ''}</td><td>${W ? stageSel(d, 'rowStage') : stageChip(d)}</td><td class="r num">${d.value ? money(d.value) : '—'}</td><td class="r num">${d.priceQuoted ? esc(pqShow(d.priceQuoted)) : '—'}</td><td>${fmtDateY(d.serviceDate)}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No opportunities yet.</td></tr>'}</tbody></table></div>`;
-  else if (tab === 'quotes') body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="newQuote" data-co="${id}">${ic('plus')}New quote</button>` : ''}</div><section class="panel">${rowsOr(g.quotes.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), quoteRow, 'No quotes yet.')}</section>`;
+  else if (tab === 'contacts') body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="newContact" data-co="${id}">${ic('plus')}Contact</button>` : ''}</div><div class="tbl"><table><thead><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Mobile</th></tr></thead><tbody>${g.contacts.slice().sort((a, b) => pname_(a).localeCompare(pname_(b))).map(ct => `<tr data-act="open" data-col="contacts" data-id="${ct.id}"><td><b>${esc(pname_(ct))}</b></td><td>${esc(ct.title || '—')}</td><td>${ctMailLink(ct) || '—'}</td><td class="num">${esc(phonePretty(ct.phone || '—'))}</td><td class="num">${esc(phonePretty(ct.mobile || '—'))}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No contacts yet.</td></tr>'}</tbody></table></div>`;
+  else if (tab === 'opps') body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="newDeal" data-co="${id}">${ic('plus')}Opportunity</button>` : ''}</div><div class="tbl"><table><thead><tr><th>Opportunity</th><th>Stage</th><th class="r">Annual projected</th><th class="r">Price quoted</th><th>Service date</th></tr></thead><tbody>${g.deals.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map(d => `<tr data-act="open" data-col="deals" data-id="${d.id}"><td><b>${esc(oppTypeName(d.name) || 'Opportunity')}</b>${d.serviceType || d.service ? `<span class="t2">${esc([d.serviceType, d.service, d.interval].filter(Boolean).join(' · '))}</span>` : ''}</td><td>${W ? stageSel(d, 'rowStage') : stageChip(d)}</td><td class="r num">${d.value ? money(d.value) : '—'}</td><td class="r num">${d.priceQuoted ? esc(pqShow(d.priceQuoted)) : '—'}</td><td>${fmtDateY(d.serviceDate)}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No opportunities yet.</td></tr>'}</tbody></table></div>`;
+  else if (tab === 'quotes') body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="newQuote" data-co="${id}">${ic('plus')}New quote</button>` : ''}</div><section class="panel">${rowsOr(g.quotes.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), quoteRow, 'No quotes yet.')}</section>`;
   else if (tab === 'contracts') body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="newContract" data-co="${id}">${ic('plus')}Contract</button>` : ''}</div><section class="panel">${rowsOr(g.contracts, contractRow, 'No contracts yet.')}</section>`;
   else if (tab === 'journeys') { const es = L('enrollments').filter(e => e.companyId === id).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
     body = `<div class="ph"><span></span>${W ? `<button class="btn sm pri" data-act="jStart" data-co="${id}">${ic('route')}Start a journey</button>` : ''}</div><section class="panel">${rowsOr(es, e => `<li class="rowi" data-act="jOpen" data-id="${e.id}"><div><b>${esc(jName(e.journeyId))}</b><small>${esc(nameOf('contacts', e.contactId))} · ${sentCount(e)} of ${(e.schedule || []).length} sent</small></div><span class="end">${jStatusChip(e)}</span></li>`, 'No one at this company is on a journey.')}</section>`; }
@@ -3994,7 +4029,7 @@ V.quotes = () => {
   const open = rows.filter(q => q.status === 'sent');
   return head('Quotes', ui.mine ? `${open.length} awaiting an answer · ${money(sum(open, qTotal))}` : '', searchBox('Search quotes') + mineSeg() + addBtn('Quote','newQuote'))
   + (!rows.length && !ui.q ? `<section class="panel">${emptyState('No quotes yet', 'Build a quote with line items, download it to send, and track it until the customer accepts. Accepting a quote linked to an opportunity marks it won.', `<button class="btn pri" data-act="newQuote">${ic('plus')}New quote</button>`)}</section>`
-  : `<div class="tbl"><table><thead><tr><th>Quote</th><th>Account</th><th>Status</th><th class="r">Total</th><th>Created</th><th>Valid until</th></tr></thead><tbody>${rows.map(q => `<tr data-act="editQuote" data-id="${q.id}"><td class="mono">${esc(q.number)}</td><td>${q.companyId ? link('companies', q.companyId) || '—' : `${esc(qWho(q))} <span class="chip">One-off</span>`}${q.dealId ? `<span class="t2">${esc(nameOf('deals', q.dealId))}</span>` : ''}</td><td>${qChip(q)}</td><td class="r num">${money2(qTotal(q))}</td><td>${q.createdAt ? fmtDate(ymd(new Date(q.createdAt))) : '—'}</td><td>${q.status==='sent' || q.status==='draft' ? dueChip(q.validUntil) : fmtDate(q.validUntil)}</td></tr>`).join('') || `<tr><td colspan="6" class="sub">No quotes match.</td></tr>`}</tbody></table></div>`);
+  : `<div class="tbl"><table><thead><tr><th>Quote</th><th>Account</th><th>Status</th><th class="r">Total</th><th>Created</th><th>Valid until</th></tr></thead><tbody>${pg('quotes', rows).map(q => `<tr data-act="editQuote" data-id="${q.id}"><td class="mono">${esc(q.number)}</td><td>${q.companyId ? link('companies', q.companyId) || '—' : `${esc(qWho(q))} <span class="chip">One-off</span>`}${q.dealId ? `<span class="t2">${esc(nameOf('deals', q.dealId))}</span>` : ''}</td><td>${qChip(q)}</td><td class="r num">${money2(qTotal(q))}</td><td>${q.createdAt ? fmtDate(ymd(new Date(q.createdAt))) : '—'}</td><td>${q.status==='sent' || q.status==='draft' ? dueChip(q.validUntil) : fmtDate(q.validUntil)}</td></tr>`).join('') || `<tr><td colspan="6" class="sub">No quotes match.</td></tr>`}</tbody></table></div>${pgFoot('quotes', rows.length)}`);
 };
 
 // ---------- Quick Email: pick one of our templates, fill in the blanks, edit anything, copy it. Nothing is sent and no contact is needed ----------
@@ -4265,10 +4300,10 @@ const DETAIL = {
     <dl class="facts">${fact('Account #', c.acctNo ? `<span class="num">${c.acctNo}</span>` : '', c.acctNo ? String(c.acctNo) : '')}${fact('Owner', who(c.ownerId))}${fact('Phone', c.phone ? `<span class="nw">${esc(phonePretty(c.phone))}</span>` : '', c.phone)}${fact('Website', web ? `<a class="lnk" href="${esc(web)}" target="_blank" rel="noopener">${esc(c.website)}</a>` : '')}${fact('Address', esc(addr), addr)}${fact('Hours', esc(c.hours || ''))}${spiroFacts(c)}</dl>
     ${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
     ${logBox({companyid:id})}
-    ${sec('Contacts', g.contacts.length, rowsOr(g.contacts.sort((a,b)=>pname_(a).localeCompare(pname_(b))), contactRow, 'No contacts yet.'), 'newContact', {co:id})}
-    ${sec('Opportunities', g.deals.filter(isReal).length, rowsOr(g.deals.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)), dealRow, 'No opportunities yet.'), 'newDeal', {co:id})}
-    ${sec('Quotes', g.quotes.length, rowsOr(g.quotes.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)), quoteRow, 'No quotes yet.'), 'newQuote', {co:id})}
-    ${sec('Contracts', g.contracts.length, rowsOr(g.contracts.sort((a,b)=>(b.end||'')<(a.end||'')?-1:1), contractRow, 'No contracts yet.'), 'newContract', {co:id})}
+    ${sec('Contacts', g.contacts.length, rowsOr(g.contacts.slice().sort((a,b)=>pname_(a).localeCompare(pname_(b))), contactRow, 'No contacts yet.'), 'newContact', {co:id})}
+    ${sec('Opportunities', g.deals.filter(isReal).length, rowsOr(g.deals.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)), dealRow, 'No opportunities yet.'), 'newDeal', {co:id})}
+    ${sec('Quotes', g.quotes.length, rowsOr(g.quotes.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)), quoteRow, 'No quotes yet.'), 'newQuote', {co:id})}
+    ${sec('Contracts', g.contracts.length, rowsOr(g.contracts.slice().sort((a,b)=>(b.end||'')<(a.end||'')?-1:1), contractRow, 'No contracts yet.'), 'newContract', {co:id})}
     ${sec('Reminders', openTasks.length, tasksList(openTasks), 'newTask', {co:id})}
     ${(() => { const es = L('enrollments').filter(e => e.companyId === id).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)); return sec('Journeys', es.length, rowsOr(es, e => `<li class="rowi" data-act="jOpen" data-id="${e.id}"><div><b>${esc(jName(e.journeyId))}</b><small>${esc(nameOf('contacts', e.contactId))} · ${sentCount(e)} of ${(e.schedule || []).length} sent</small></div><span class="end">${jStatusChip(e)}</span></li>`, 'No one at this company is on a journey.'), 'jStart', {co: id}); })()}
     <div><button class="btn sm" data-act="coTab" data-id="${id}" data-t="activity">View activity (${g.acts.length})</button></div>`}`;
@@ -5046,7 +5081,7 @@ const isWknd = s => { const d = parseYmd(s).getDay(); return d === 0 || d === 6;
 const addBiz = (s, n) => { let d = s; while (n > 0) { d = addDays(d, 1); if (!isWknd(d)) n--; } return d; };
 const bizDays = (a, b) => { let n = 0, d = a; while (d < b && n < 200) { d = addDays(d, 1); if (!isWknd(d)) n++; } return n; };
 const median = a => { const x = [...a].sort((p, q) => p - q); return x[Math.floor((x.length - 1) / 2)]; };
-const remModel = memoD(() => {
+const remModel = memoC(['activities', 'tasks', 'templates', 'deals'], () => {
   const tpls = templates(), ids = new Set(tpls.map(t => t.id));
   // older emails don't say which template they came from, so match their subject line against each template's subject
   const mt = tpls.map(t => { const sj = String(t.subject || '').trim(); if (sj.replace(/\[[^\]]*\]|\{[^}]*\}/g, '').trim().length < 4) return null;
@@ -8272,10 +8307,10 @@ function hdwdTplFor(co, d){ const t = hdwdTpls(); const pick = d && d.hdwdTpl &&
 // who gets it: the opportunity's contact if it has one; otherwise the account's most recently added contact (one with an email first)
 function hdwdContact(d){
   if (d.contactId && S.contacts[d.contactId]) return d.contactId;
-  const cs = L('contacts').filter(c => c.companyId === d.companyId).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const cs = [...((idxGroups()[d.companyId] || {}).contacts || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));   // the account's contacts, from the index (scanning every contact for every job was slow)
   return (cs.find(c => ctMail(c)) || cs[0] || {}).id || '';
 }
-const hdwdBuild = memoD(() => {
+const hdwdBuild = memoC(['deals', 'companies', 'contacts', 'templates'], () => {
   const out = [], yearAgo = Date.now() - 365 * 864e5;
   for (const d of L('deals')) {
     if (stage(d).k !== 'won' || d.service !== 'Purge' || !isDate(d.serviceDate) || d.serviceDate < HDWD_FROM) continue;
@@ -8369,11 +8404,11 @@ V.hdwd = () => {
     <p class="sub">One template per region. Each has its Google review link and the ZIP codes it covers; an account gets the template that lists its ZIP. If a ZIP isn't in any of them, you pick the region on the list before sending.</p>
     ${tpls.length ? `<div class="jlib">${tpls.map(t => `<button class="jcard" data-act="hdTplEdit" data-id="${t.id}"><b>${esc(t.name)}</b><span>${zipList(t.zips).length} ZIP code${zipList(t.zips).length === 1 ? '' : 's'}</span><span>${t.link ? 'Review link set' : '<span class="chip warn">No review link yet</span>'}</span></button>`).join('')}</div>`
       : emptyState('No templates yet', 'Use your three How Did We Do emails (East Coast, South and West Coast), with their review links and service-area ZIP codes already filled in.', `<button class="btn pri" data-act="hdTplSpiro">${ic('star')}Use my How Did We Do emails</button><button class="btn" data-act="hdTplStart">${ic('plus')}Start from scratch</button>`)}</section>`;
-  else if (tab === 'sent') bodyHtml = hist.length ? table(hist, x => `${x.done === 'sent' ? `<span class="chip good">Sent ${fmtDate(ymd(new Date(x.d.hdwd.at)))}${x.d.hdwd.ten ? ' · 10% off' : ''}</span>` : x.done === 'skipped' ? `<span class="chip">Skipped</span>${canWrite ? ` <button class="btn sm ghost" data-act="hdUnskip" data-id="${x.d.id}">Undo</button>` : ''}` : `<span class="chip" title="Asked for a review on ${fmtDate(ymd(new Date(x.asked)))}; an account is asked at most once a year">Asked ${fmtDate(ymd(new Date(x.asked)))}</span>`}`) : `<section class="panel"><p class="sub">Nothing sent or skipped yet.</p></section>`;
+  else if (tab === 'sent') bodyHtml = hist.length ? table(pg('hdHist', hist), x => `${x.done === 'sent' ? `<span class="chip good">Sent ${fmtDate(ymd(new Date(x.d.hdwd.at)))}${x.d.hdwd.ten ? ' · 10% off' : ''}</span>` : x.done === 'skipped' ? `<span class="chip">Skipped</span>${canWrite ? ` <button class="btn sm ghost" data-act="hdUnskip" data-id="${x.d.id}">Undo</button>` : ''}` : `<span class="chip" title="Asked for a review on ${fmtDate(ymd(new Date(x.asked)))}; an account is asked at most once a year">Asked ${fmtDate(ymd(new Date(x.asked)))}</span>`}`) + pgFoot('hdHist', hist.length) : `<section class="panel"><p class="sub">Nothing sent or skipped yet.</p></section>`;
   const noReg = due.filter(x => !x.tpl).length;
   if (tab === 'send') bodyHtml = noReg && tpls.length ? `<div class="mailbar warn"><span>${noReg === 1 ? "1 customer's ZIP isn't" : noReg + " customers' ZIPs aren't"} in any region. Pick the region for ${noReg === 1 ? 'it' : 'each'} below before sending.</span></div>` : '';
   if (tab === 'send') bodyHtml += (due.length ? `<section class="panel"><div class="ph"><h3>Ready to send</h3><span class="chip warn">${due.length}</span></div>${bulk}${table(due, sendActs, undefined, picking)}</section>` : `<section class="panel">${emptyState('All caught up', 'Customers show up here the day after a purge is marked Closed Won with a service date.')}</section>`)
-    + (soon.length ? `<section class="panel"><div class="ph"><h3>Coming up</h3><span class="sub">the day after their service</span></div>${table(soon, x => `<span class="chip">${fmtDate(x.due)}</span>${canWrite ? `<button class="btn sm ghost" data-act="hdResched" data-id="${x.d.id}">Rescheduled?</button>` : ''}`)}</section>` : '')
+    + (soon.length ? `<section class="panel"><div class="ph"><h3>Coming up</h3><span class="sub">the day after their service</span></div>${table(pg('hdSoon', soon), x => `<span class="chip">${fmtDate(x.due)}</span>${canWrite ? `<button class="btn sm ghost" data-act="hdResched" data-id="${x.d.id}">Rescheduled?</button>` : ''}`)}${pgFoot('hdSoon', soon.length)}</section>` : '')
     + (!tpls.length && canWrite ? `<div class="mailbar warn"><span>Add your HDWD templates (with each office's Google review link and ZIP codes) before sending.</span><button class="btn sm" data-act="hdTab" data-t="templates">Set up templates</button></div>` : '');
   return head('HDWD: How Did We Do', 'Google review emails, the day after each purge. Every one waits for you to review and send.', searchBox('Search') + segs + mineSeg()) + bodyHtml;
 };
@@ -10421,7 +10456,10 @@ async function onDownload(){
       return;
     }
   }
-  if(!window.jspdf){ st.className="status err"; st.textContent = "The PDF maker didn't load. Check your internet connection and reload the page."; return; }
+  // the PDF maker loads the first time someone makes a PDF, instead of holding up every page open
+  if(!window.jspdf){ st.className="status"; st.textContent = "Getting the PDF maker…";
+    try{ await (window.__pdfLib || (window.__pdfLib = new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"; sc.onload = res; sc.onerror = () => { window.__pdfLib = null; sc.remove(); rej(); }; document.head.appendChild(sc); }))); }catch{} }
+  if(!window.jspdf){ st.className="status err"; st.textContent = "The PDF maker didn't load. Check your internet connection and try again."; return; }
   const btn = $("dl"); btn.disabled = true; st.textContent = "Making your PDF…";
   try{
     const blob = buildPdf(pages).output("blob");
@@ -10843,14 +10881,23 @@ function makeSupaDb(sb, uidKey){
   const fireRun = c => { fireT[c] = 0; lastFire[c] = Date.now(); (subs[c] || []).forEach(x => { if (x.ready) x.cb(x.snap()); }); persist(c); };
   // a single change still shows right away; only a stream of them is held to one redraw every 2 seconds
   const fire = c => { if (big(c)) { if (fireT[c]) return; const wait = Math.max(120, (lastFire[c] || 0) + 2000 - Date.now()); fireT[c] = setTimeout(() => fireRun(c), wait); return; } clearTimeout(fireT[c]); fireT[c] = setTimeout(() => fireRun(c), 120); };
-  const ch = sb.channel('pt-records').on('postgres_changes', {event: '*', schema: 'public', table: 'records'}, ev => {
+  // only the kinds of records Paper Trail shows come down the live feed: the server's own bookkeeping (email sync
+  // progress, usage counts) used to arrive in every open tab several times every 5 minutes and was never shown.
+  // (Supabase can't filter deletes, so those all still come, and are rare.)
+  const LIVE_COLS = [...new Set([...COLS, 'setup', 'prefs', 'sigs', 'drafts'])];
+  const onRow = ev => {
     const row = ev.eventType === 'DELETE' ? ev.old : ev.new; if (!row || !row.col) return;
     if (row.col !== 'usage') useAdd('live', jsonSize(row) + 150);
     if (ev.eventType !== 'DELETE' && row.col === 'activities' && isOldEm(row.data) && !OLDLOADED.has((row.data || {}).companyId)) { bump(row.col, row.updated_at); return; }
     for (const x of subs[row.col] || []) { if (ev.eventType === 'DELETE') delete x.map[row.id]; else x.map[row.id] = row.data || {}; }
     if (ev.eventType !== 'DELETE') bump(row.col, row.updated_at);
     fire(row.col);
-  });
+  };
+  const liveF = `col=in.(${LIVE_COLS.join(',')})`;
+  const ch = sb.channel('pt-records')
+    .on('postgres_changes', {event: 'INSERT', schema: 'public', table: 'records', filter: liveF}, onRow)
+    .on('postgres_changes', {event: 'UPDATE', schema: 'public', table: 'records', filter: liveF}, onRow)
+    .on('postgres_changes', {event: 'DELETE', schema: 'public', table: 'records'}, onRow);
   // If the live feed drops (laptop sleep, Wi-Fi blip, a long load), changes stop arriving. Supabase reconnects it on its own;
   // when it comes back, catch up on whatever was missed while it was down.
   let chUp = false, caughtOnce = false;
@@ -11526,7 +11573,7 @@ async function boot(){
   if (d) {
     db = d; live = true; ptlStart();
     for (const c of COLS) {
-      db.collection(c).onSnapshot(snap => { const o = snap.map ? Object.assign({}, snap.map) : {}; if (!snap.map) snap.docs.forEach(x => { o[x.id] = x.data(); }); REAL[c] = o; if (!DEMO) S[c] = o; if (c === 'activities' && !loaded[c]) setTimeout(oldIdxLoad, 4000); loaded[c] = true; if (c === 'companies') { hayReset(); acctHeal(); } else if (c === 'contacts' || c === 'deals') hayWarmSoon(); schedule(); },
+      db.collection(c).onSnapshot(snap => { const o = snap.map ? Object.assign({}, snap.map) : {}; if (!snap.map) snap.docs.forEach(x => { o[x.id] = x.data(); }); REAL[c] = o; if (!DEMO) S[c] = o; if (c === 'activities' && !loaded[c]) setTimeout(oldIdxLoad, 4000); loaded[c] = true; if (c === 'companies') { hayReset(); acctHeal(); } else if (c === 'contacts' || c === 'deals') hayWarmSoon(); dataSchedule(); },
         err => { loaded[c] = true; if (err && err.code === 'revoked') { canWrite = false; toast('Your access to this CRM changed. Reload to continue.', 'bad'); } else toast(`Couldn't load your ${({companies: 'accounts', deals: 'opportunities'})[c] || c} after three tries${err && err.message ? ` (${String(err.message).slice(0, 90)})` : ''}. Reload the page.`, 'bad'); schedule(); });
     }
     if (!SUPA) db.doc('meta/team').onSnapshot(snap => { team = snap.exists ? {ids: snap.data().ids || []} : {ids: []}; schedule(); if (!$('#modal').hidden && $('#teamList')) { const keepQ = $('#teamQ')?.value; teamModal(); if (keepQ) { $('#teamQ').value = keepQ; } } }, () => {});
