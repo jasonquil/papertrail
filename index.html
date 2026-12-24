@@ -9349,9 +9349,24 @@ const A = {
   mailTeam: () => mailTeamModal(),
   slowView: () => {
     const L_ = SLOW.list.slice().reverse();
+    // what's taking up memory right now, so a big number can be traced to its cause
+    const mem = (() => { const out = [], mb = n => (n / 1048576).toFixed(1), sz = o => { try { return JSON.stringify(o).length * 2; } catch { return 0; } };
+      try { const m = performance.memory; out.push(`Page memory: ${mb(m.usedJSHeapSize)} MB in use, ${mb(m.totalJSHeapSize)} MB reserved`); } catch {}
+      out.push(`Page elements: ${document.getElementsByTagName('*').length}, frames: ${document.querySelectorAll('iframe').length}, open window: ${$('#modal').hidden ? 'none' : 'yes'}`);
+      const rows = [];
+      for (const c of [...new Set([...COLS, 'setup', 'prefs', 'drafts'])]) { const o = S[c]; if (!o) continue; const v = Object.values(o); let b = 0, big = 0; for (const r of v) { const x = sz(r); b += x; if (x > big) big = x; } rows.push([c, v.length, b, big]); }
+      rows.sort((a, b) => b[2] - a[2]);
+      out.push('Records: ' + rows.filter(r => r[1]).map(r => `${r[0]} ${r[1].toLocaleString()} (${mb(r[2])} MB, biggest ${(r[3] / 1024).toFixed(0)} KB)`).join(' · '));
+      const acts = Object.values(S.activities || {}), em = acts.filter(a => a.type === 'email'), long = acts.filter(a => String(a.text || '').length > 4000);
+      out.push(`Activities: ${em.length.toLocaleString()} emails (${em.filter(a => a.emailId).length.toLocaleString()} synced), ${long.length.toLocaleString()} with over 4,000 characters, ${acts.filter(a => isOldEm(a)).length.toLocaleString()} older synced emails loaded (${OLDLOADED.size} accounts opened)`);
+      let lc = 0; for (const k in LC) lc += (LC[k].arr || []).length;
+      const emN = Object.keys(EM).length, emB = sz(EM);
+      let ls = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); ls += (k.length + (localStorage.getItem(k) || '').length) * 2; } } catch {}
+      out.push(`Kept for speed: ${lc.toLocaleString()} list items, ${NC.size.toLocaleString()} search words, Outlook lists for ${emN} accounts (${mb(emB)} MB), browser storage ${mb(ls)} MB`);
+      return out.join('\n'); })();
     const line = n => `${new Date(n.at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'})} · ${(n.ms / 1000).toFixed(1)} s ${n.kind === 'frozen' ? 'frozen' : 'busy'} · on ${n.view}${n.modal ? ' (' + n.modal + ' open)' : ''} · ${n.mem ? n.mem + ' MB' : ''} · ${n.acts} activities loaded\n   ${n.what.length ? n.what.map(w => `${w.l} ${w.ms} ms`).join(' · ') : 'nothing in Paper Trail was running (likely the browser or computer itself)'}`;
-    const report = 'Paper Trail slow moments\n' + L_.map(line).join('\n');
-    openModal('Slow moments', L_.length ? `<p class="sub">The last ${L_.length} times Paper Trail froze for 0.3 seconds or more on this computer, newest first, with what it was busy doing. Copy this and send it to Claude.</p><pre class="slow-pre" style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:.8rem;background:var(--surface-2);padding:10px;border-radius:8px">${esc(report)}</pre>
+    const report = 'Paper Trail slow moments\n' + mem + '\n\n' + L_.map(line).join('\n');
+    openModal('Slow moments', L_.length || mem ? `<p class="sub">What's using memory right now, then the last ${L_.length} times Paper Trail froze for 0.3 seconds or more on this computer, newest first, with what it was busy doing. Copy this and send it to Claude.</p><pre class="slow-pre" style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:.8rem;background:var(--surface-2);padding:10px;border-radius:8px">${esc(report)}</pre>
       <div class="actrow" style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn" data-act="slowCopy">Copy report</button><button type="button" class="btn ghost" data-act="slowClear">Clear</button></div>` : `<p class="sub">No freezes noted on this computer yet. Next time Paper Trail feels stuck, come back here.</p>`, null, null);
     SLOW.report = report;
   },
