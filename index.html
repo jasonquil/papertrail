@@ -10463,8 +10463,23 @@ function drawPage(doc, d){
   const G = B.color, M = 48, R = 564, W = R - M;
   const FOOT_H = isBoth() ? 128 : 118, FOOT_TOP = 792 - 40 - FOOT_H;   // both services: a longer certificate note and six perks
   doc.setFont("helvetica","normal");
+  // the parts of the table, in order (just one section unless the quote has both services), split by pickup like the screen
+  const ordered = []; (d.secs || []).forEach(x => { if(!x.lines.length) return; const sp = x.count && x.onceTotal > 0;
+    const ls = sp ? [...x.lines.filter(l => !l.once), ...x.lines.filter(l => l.once)] : x.lines;
+    ls.forEach((l, k) => ordered.push({l, x, sp, first: k === 0, firstOnce: sp && l.once && (k === 0 || !ls[k-1].once)})); });
+  // Compact layout, only when the quote wouldn't fit on one page otherwise: logos side by side, tighter rows
+  const totN = d.both ? d.secs.filter(x => x.lines.length).length : d.count ? 2 + (d.count && d.onceTotal > 0 ? 1 : 0) : 1;
+  const estimate = cp => { doc.setFontSize(10); let h = (cp ? 166 : 216) + 66 + (d.notes ? 14 + doc.splitTextToSize(d.notes, W).length*12 + 6 : 0) + 20;
+    ordered.forEach(({l, sp, first, firstOnce}) => { if(d.both && first) h += cp ? 20 : 24; if(sp && first && !l.once) h += cp ? 16 : 20; if(firstOnce) h += cp ? 16 : 20;
+      const n = doc.splitTextToSize(l.desc, 250).length; h += cp ? Math.max(16, n*11 + 5) : Math.max(20, n*12 + 8); });
+    return h + 8 + totN * 15 + 8 + 22; };
+  const C = estimate(false) > FOOT_TOP && estimate(true) <= FOOT_TOP;
+  const RH = C ? 16 : 20, LP = C ? 11 : 12, TY = C ? 11.5 : 14, DW = 250;   // row height, line pitch, text baseline, description width
 
-  if(isMW()){
+  if(C){   // logos side by side, smaller, so the page starts higher
+    if(isMW()){ doc.addImage(LOGO_MED,"PNG",M,30,150,45); doc.addImage(LOGO_SHRED,"JPEG",M+160,36,150,34.5); }
+    else { doc.addImage(LOGO_SHRED,"JPEG",M,36,150,34.5); doc.addImage(LOGO_MED,"PNG",M+160,30,150,45); }
+  } else if(isMW()){
     doc.addImage(LOGO_MED,"PNG",M,38,200,60);
     doc.addImage(LOGO_SHRED,"JPEG",M,102,200,46);
   } else {
@@ -10472,7 +10487,7 @@ function drawPage(doc, d){
     doc.addImage(LOGO_MED,"PNG",M,88,200,60);
   }
   doc.setFontSize(9); doc.setTextColor(85);
-  doc.text([B.name, CO.addr1, CO.addr2, "Phone: " + CO.phone], M+4, 158);
+  doc.text([B.name, CO.addr1, CO.addr2, "Phone: " + CO.phone], M+4, C ? 92 : 158);
 
   doc.setTextColor(...G); doc.setFont("helvetica","bold"); doc.setFontSize(28);
   doc.text("Quote", R, 64, {align:"right"});
@@ -10489,10 +10504,10 @@ function drawPage(doc, d){
     doc.text("Location " + d.pageNo + " of " + d.pages, R, 88 + meta.length*15 + 4, {align:"right"});
   }
 
-  doc.setDrawColor(...G); doc.setLineWidth(1.5); doc.line(M, 196, R, 196);
+  doc.setDrawColor(...G); doc.setLineWidth(1.5); doc.line(M, C ? 146 : 196, R, C ? 146 : 196);
 
   const label = (t,x,y,align) => { doc.setFont("helvetica","bold"); doc.setFontSize(8.5); doc.setTextColor(...G); doc.text(t,x,y,align?{align}:undefined); doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(30); };
-  let y = 216;
+  let y = C ? 166 : 216;
   label("QUOTATION FOR", M, y);
   const custLines = doc.splitTextToSize(d.quoteFor || " ", 280);
   doc.text(custLines, M, y + 14);
@@ -10520,25 +10535,21 @@ function drawPage(doc, d){
   header();
   doc.setDrawColor(220); doc.setLineWidth(.5);
   const split = d.count && d.onceTotal > 0;
-  const secRow = t => { if(y + 20 > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); } doc.setFont("helvetica","bold"); doc.text(t, cols.desc, y+14); doc.setFont("helvetica","normal"); y += 20; doc.line(M, y, R, y); };
-  const svcRow = x => { if(y + 26 > 740){ doc.addPage(); y = 48; header(); }
+  const secRow = t => { if(y + RH > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); } doc.setFont("helvetica","bold"); doc.text(t, cols.desc, y+TY); doc.setFont("helvetica","normal"); y += RH; doc.line(M, y, R, y); };
+  const svcRow = x => { const sh = C ? 20 : 24; if(y + sh + 2 > 740){ doc.addPage(); y = 48; header(); }
     const c = x.kind === "mw" ? BRANDS.mw.color : BRANDS.shred.color; doc.setTextColor(...c); doc.setFont("helvetica","bold"); doc.setFontSize(11);
-    doc.text(x.title, cols.qty, y+17); const tw = doc.getTextWidth(x.title); if(x.count){ doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(85); doc.text(money(x.subtotal) + " per pickup x " + x.count, cols.qty + tw + 10, y+17); }
-    y += 24; doc.setDrawColor(...c); doc.setLineWidth(1.5); doc.line(M, y, R, y); doc.setDrawColor(220); doc.setLineWidth(.5); doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(30); };
-  // each section in turn (just one unless the quote has both services), split by pickup like the screen
-  const ordered = []; (d.secs || []).forEach(x => { if(!x.lines.length) return; const sp = x.count && x.onceTotal > 0;
-    const ls = sp ? [...x.lines.filter(l => !l.once), ...x.lines.filter(l => l.once)] : x.lines;
-    ls.forEach((l, k) => ordered.push({l, x, sp, first: k === 0, firstOnce: sp && l.once && (k === 0 || !ls[k-1].once)})); });
+    doc.text(x.title, cols.qty, y + sh - 7); const tw = doc.getTextWidth(x.title); if(x.count){ doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(85); doc.text(money(x.subtotal) + " per pickup x " + x.count, cols.qty + tw + 10, y + sh - 7); }
+    y += sh; doc.setDrawColor(...c); doc.setLineWidth(1.5); doc.line(M, y, R, y); doc.setDrawColor(220); doc.setLineWidth(.5); doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(30); };
   ordered.forEach(({l, x, sp, first, firstOnce}) => {
     if(d.both && first) svcRow(x);
     if(sp && first && !l.once) secRow("Each pickup");
     if(firstOnce) secRow("Total for all " + x.count + " pickups");
-    const dl = doc.splitTextToSize(l.desc, 250);
-    const h = Math.max(20, dl.length*12 + 8);
+    const dl = doc.splitTextToSize(l.desc, DW);
+    const h = C ? Math.max(RH, dl.length*LP + 5) : Math.max(20, dl.length*12 + 8);
     if(y + h > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); }
-    doc.text(String(l.qty), cols.qty, y+14); doc.text(dl, cols.desc, y+14);
-    doc.text(money(l.price), cols.price, y+14, {align:"right"});
-    doc.text(money(lineAmt(l, d)), cols.amt, y+14, {align:"right"});
+    doc.text(String(l.qty), cols.qty, y+TY); doc.text(dl, cols.desc, y+TY, C ? {lineHeightFactor: LP / 10} : undefined);
+    doc.text(money(l.price), cols.price, y+TY, {align:"right"});
+    doc.text(money(lineAmt(l, d)), cols.amt, y+TY, {align:"right"});
     y += h; doc.line(M, y, R, y);
   });
 
