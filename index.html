@@ -10118,6 +10118,9 @@ function fmtDate(s){ const d=fromIso(s); return d ? (String(d.getMonth()+1).padS
 function saveCur(){ const L = locs[cur]; LOC_FIELDS.forEach(f => L[f] = $(f).value); termUi(); }
 // "How many pickups?": the quote total is the price per pickup times the number typed in
 const pickupsOf = L => { const n = Math.floor(val(L.pickups)); return n > 1 ? n : 0; };
+// with a number of pickups, each line's amount is for all of them (items charged once already are)
+const lineAmt = (l, d) => d.count && !l.once ? Math.round(l.amount * d.count * 100) / 100 : l.amount;
+const amtHead = d => d.count ? `Amount for ${d.count} pickups` : "Amount";
 // in the pickups box: which items are charged every pickup (all of them, unless you untick one)
 function pkItemsPaint(d){
   const box = $("pkItems"); if(!box) return; const L = locs[cur], once = new Set(L.once || []);
@@ -10243,7 +10246,7 @@ function renderPrices(){
 function renderPreview(){
   $("paper").classList.toggle("mw", isMW());
   const d = pageData(locs[cur], cur, shared());
-  const row = l => `<tr><td>${l.qty}</td><td>${esc(l.desc)}</td><td class="r">${money(l.price)}</td><td class="r">${money(l.amount)}</td></tr>`;
+  const row = l => `<tr><td>${l.qty}</td><td>${esc(l.desc)}</td><td class="r">${money(l.price)}</td><td class="r">${money(lineAmt(l, d))}</td></tr>`;
   const split = d.count && d.onceTotal > 0, sec = t => `<tr class="sec"><td colspan="4">${t}</td></tr>`;
   const rows = !d.lines.length ? `<tr class="empty"><td colspan="4">Add a quantity on the left to see line items here.</td></tr>`
     : split ? (d.lines.some(l => !l.once) ? sec("Each pickup") : "") + d.lines.filter(l => !l.once).map(row).join("") + sec("Total for all " + d.count + " pickups") + d.lines.filter(l => l.once).map(row).join("")
@@ -10267,7 +10270,7 @@ function renderPreview(){
     </div>
     <div class="p-service"><div class="p-lbl">Service</div><div>${esc(d.service)}</div>
       ${d.notes ? `<div class="p-lbl" style="margin-top:6px">Comments or special instructions</div><div style="white-space:pre-line">${esc(d.notes)}</div>` : ""}</div>
-    <table class="p-t"><thead><tr><th style="width:9%">Qty</th><th>Description</th><th class="r" style="width:16%">Price each</th><th class="r" style="width:16%">Amount</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="p-t"><thead><tr><th style="width:9%">Qty</th><th>Description</th><th class="r" style="width:16%">Price each</th><th class="r" style="width:16%;white-space:nowrap">${amtHead(d)}</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="p-tot">
       <div><span>${d.count ? "Per pickup" : "Subtotal"}</span><span>${money(d.subtotal)}</span></div>
       ${d.count ? `<div><span>Pickups</span><span>&times; ${d.count}</span></div>` : ""}
@@ -10436,13 +10439,13 @@ function drawPage(doc, d){
   }
   y += 6;
 
-  const cols = {qty:M+6, desc:M+52, price:M+400, amt:R-6};
+  const cols = {qty:M+6, desc:M+52, price:d.count ? M+360 : M+400, amt:R-6};   // room for the longer "Amount for N pickups" heading
   const header = () => {
     doc.setFillColor(...G); doc.rect(M, y, W, 20, "F");
     doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(255);
     doc.text("QTY", cols.qty, y+13); doc.text("DESCRIPTION", cols.desc, y+13);
     doc.text("PRICE EACH", cols.price, y+13, {align:"right"});
-    doc.text("AMOUNT", cols.amt, y+13, {align:"right"});
+    doc.text(amtHead(d).toUpperCase(), cols.amt, y+13, {align:"right"});
     doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(30);
     y += 20;
   };
@@ -10459,7 +10462,7 @@ function drawPage(doc, d){
     if(y + h > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); }
     doc.text(String(l.qty), cols.qty, y+14); doc.text(dl, cols.desc, y+14);
     doc.text(money(l.price), cols.price, y+14, {align:"right"});
-    doc.text(money(l.amount), cols.amt, y+14, {align:"right"});
+    doc.text(money(lineAmt(l, d)), cols.amt, y+14, {align:"right"});
     y += h; doc.line(M, y, R, y);
   });
 
