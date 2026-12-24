@@ -1730,7 +1730,7 @@ html[data-look="inlet"] .mcal{display:none}
 <div id="toasts" aria-live="polite"></div>
 <div id="qbHost" hidden></div>
 <template id="qbTpl"><style>
-.pk{margin-top:4px}.pkbtn{font:inherit;font-weight:600;font-size:14px;padding:8px 14px;border-radius:999px;border:1px dashed currentColor;background:none;color:var(--accent,#415a18);cursor:pointer}.pkbtn[hidden]{display:none}.pkrow{display:flex;gap:8px;align-items:center}.pkrow input{max-width:140px}.pkx{font:inherit;font-size:13px;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer}
+.pk{margin-top:4px}.pk-items{margin-top:10px;display:grid;gap:6px}.pk-items[hidden]{display:none}.pk-h{font-weight:600;font-size:13px}#pkItems .pk-it{display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:14px;font-weight:500;cursor:pointer;margin:0;text-align:left}#pkItems .pk-it input{width:auto;min-width:0;height:auto;flex:0 0 auto;margin:3px 0 0;padding:0}#pkItems .pk-it span{flex:1 1 auto;text-align:left}#pkItems .pk-it em{font-style:normal;opacity:.7}.p-t tr.sec td{font-weight:700;background:#f3f5f1;font-size:12px;letter-spacing:.02em}.pkbtn{font:inherit;font-weight:600;font-size:14px;padding:8px 14px;border-radius:999px;border:1px dashed currentColor;background:none;color:var(--accent,#415a18);cursor:pointer}.pkbtn[hidden]{display:none}.pkrow{display:flex;gap:8px;align-items:center}.pkrow input{max-width:140px}.pkx{font:inherit;font-size:13px;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer}
 :host([hidden]){display:none!important}
 :host{display:block;
   --bg:#eef0e8; --panel:#ffffff; --ink:#1f2418; --muted:#5f6656; --line:#d5d9cb;
@@ -1971,7 +1971,7 @@ table.p-t{width:100%;border-collapse:collapse;margin-top:14px}
       <div class="field pk">
         <button type="button" class="pkbtn" id="pkBtn" aria-expanded="false">How many pickups?</button>
         <div id="pkBox" hidden><label for="pickups">How many pickups</label><div class="pkrow"><input id="pickups" type="number" min="1" step="1" inputmode="numeric" placeholder="1"><button type="button" class="pkx" id="pkClear">Remove</button></div>
-        <p class="hint">The price per pickup is multiplied by this number for the total.</p></div>
+        <p class="hint">The price per pickup is multiplied by this number for the total.</p><div id="pkItems" class="pk-items" hidden></div></div>
       </div>
       <div class="field">
         <label for="notes">Comments or special instructions</label>
@@ -2296,7 +2296,8 @@ const HAYF = {
 // build the search text for every record in the background, a slice at a time, so the first search is as quick as the rest
 let hayWarmT = 0, hayWarmRun = 0;
 function hayWarmSoon(){ clearTimeout(hayWarmT); hayWarmT = setTimeout(hayWarm, 1500); }
-function hayWarm(){
+function hayWarm(){ return hayWarm0(); }
+function hayWarm0(){
   const run = ++hayWarmRun; const jobs = [];
   for (const col of ['contacts', 'companies', 'deals']) for (const tag of ['l', 'g']) jobs.push([col, tag, L(col), 0]);
   const idle = window.requestIdleCallback || (f => setTimeout(() => f({timeRemaining: () => 12}), 30));
@@ -3203,7 +3204,7 @@ function schedule(){ ui.qOnly = false; softDraw = false; if (raf) return; raf = 
 // a redraw because records came in from the live feed (not because of something you did): if the page comes out exactly
 // the same as what's on screen, it's left in place instead of being rebuilt, so an email arriving for some other account
 // doesn't make the page you're on stutter (and open menus, scroll spots and half-typed boxes stay put)
-function dataSchedule(){ if (raf) return; schedule(); softDraw = true; }
+function dataSchedule(){ if (PM.el && PM.sel) { pmHeld = true; return; } if (raf) return; schedule(); softDraw = true; }
 // search typing: the box updates right away; the list redraws once typing pauses, and skips re-indexing (typing doesn't change any records)
 let qT = 0;
 function qSchedule(){ clearTimeout(qT); qT = setTimeout(() => { if (raf) return; ui.qOnly = true; raf = requestAnimationFrame(() => { raf = 0; render(); }); }, 180); }
@@ -3430,9 +3431,37 @@ function render(soft){
       else { dr.hidden = false; dr.innerHTML = `<div class="scrim" data-act="closeDetail"></div><aside class="drawer" role="dialog" aria-label="Record detail"><div id="drawerBody">${body}</div></aside>`; }
       lastDrawer = body; }
     else { dr.hidden = true; dr.innerHTML = ''; lastDrawer = null; }
+    if (PM.el) pmPlace();   // a menu that's open stays with its list (or closes if the list is gone)
   });
   ensureProfiles();
 }
+
+// ---------- slow moments (Jason only): when Paper Trail freezes for a moment, note what it was busy doing ----------
+// Every freeze of 0.3 s or more is kept (the last 40, on this computer), with the parts of Paper Trail that ran during
+// it, so a "my clicks didn't register" moment can be traced to its cause instead of guessed at.
+const SLOW = {log: [], list: (() => { try { return JSON.parse(localStorage.getItem('pt-slow') || '[]'); } catch { return []; } })()};
+const slowNote = (l, t0) => { const d = performance.now() - t0; if (d >= 15) { SLOW.log.push({l, s: t0, d}); if (SLOW.log.length > 300) SLOW.log.splice(0, 100); } };
+const slowW = (l, f) => function(...a){ const t0 = performance.now(); try { return f.apply(this, a); } finally { try { slowNote(typeof l === 'function' ? l(...a) : l, t0); } catch {} } };
+function slowAdd(start, ms, kind){
+  const end = start + ms, parts = {};
+  for (const x of SLOW.log) if (x.s < end && x.s + x.d > start) parts[x.l] = (parts[x.l] || 0) + Math.max(0, Math.min(x.s + x.d, end) - Math.max(x.s, start));
+  const what = Object.entries(parts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([l, d]) => ({l, ms: Math.round(d)}));
+  let mem = 0; try { mem = Math.round(performance.memory.usedJSHeapSize / 1048576); } catch {}
+  const md = $('#modal'), mt = md && !md.hidden ? md.querySelector('h2, h3, .mhead b') : null;
+  const n = {at: Date.now() - Math.round(performance.now() - start), ms: Math.round(ms), kind, what, mem, view: ui.view, modal: md && !md.hidden ? (mt ? mt.textContent.trim().slice(0, 40) : 'a window') : '', acts: Object.keys(S.activities || {}).length};
+  const last = SLOW.list[SLOW.list.length - 1]; if (last && Math.abs(last.at - n.at) < 500) return;
+  SLOW.list.push(n); if (SLOW.list.length > 40) SLOW.list.shift();
+  try { localStorage.setItem('pt-slow', JSON.stringify(SLOW.list)); } catch {}
+}
+try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (e.duration >= 300) slowAdd(e.startTime, e.duration, 'busy'); }).observe({type: 'longtask'}); } catch {}
+// freezes the browser doesn't report as one task (memory clean-up, many short tasks back to back): a heartbeat that's late
+(() => { let last = performance.now(), vis = document.visibilityState === 'visible';
+  setInterval(() => { const now = performance.now(), gap = now - last; last = now; const v = document.visibilityState === 'visible';
+    if (v && vis && gap > 3000) slowAdd(now - gap + 1000, gap - 1000, 'frozen'); vis = v; }, 1000); })();
+render = slowW('Redrawing the page', render);
+openModal = slowW(t => 'Opening "' + String(t || '').replace(/<[^>]*>/g, '').slice(0, 40) + '"', openModal);
+pmOpen = slowW('Opening a menu', pmOpen);
+hayWarm0 = slowW('Building search', hayWarm0);
 
 // roles: Admin runs Paper Trail, Manager does the day-to-day work, User does the same work without Outlook (never asked to connect it)
 const ROLE_OPTS = [['manager', 'Manager'], ['admin', 'Admin'], ['user', 'User']];
@@ -6071,6 +6100,7 @@ function settingsModal(){
   const secs = [
     ['you', 'You', 'users', 'Just for you. Follows your login to any device.', [
       row('spark', 'Set up Paper Trail', setupDone() ? 'Walk through your personal settings again: Outlook, signature, look, text size, email window and start page.' : 'A quick walk through your personal settings: Outlook, signature, look, text size, email window and start page.', btn('setupOpen', setupDone() ? 'Run again' : 'Start', setupDone() ? '' : 'pri')),
+      isJason() ? row('clock', 'Slow moments', SLOW.list.length ? `${SLOW.list.length} noted on this computer, the last one ${rel(SLOW.list[SLOW.list.length - 1].at)}. When Paper Trail freezes, this shows what it was busy with.` : 'None noted yet. When Paper Trail freezes for a moment, this notes what it was busy with, so it can be fixed.', btn('slowView', 'View')) : '',
       SUPA ? row('users', 'My account', `Signed in as ${esc(ME.name || ME.email || '')}. Change your password or sign out.`, btn('account', 'Open')) : '',
       noMail() ? '' : row('mail', 'Outlook', `${ms ? '<span class="chip ok">Connected</span> ' : ''}Send email from Paper Trail and see customer emails on each account.`, btn('connections', 'Manage', ms ? '' : 'pri')),
       GRAPH && !noMail() && ms ? row('mail', 'Email history', `<span id="mailSyncTxt">${esc(mailSyncTxt())}</span> Emails you send to or get from any contact are saved to their account for the whole team.`, btn('mailSyncNow', 'Sync now') + (adm && SUPA ? btn('mailTeam', 'Team') : '')) : '',
@@ -6283,7 +6313,19 @@ function makeGraph(cfg){
 // The real <select> stays in the page, so every existing change handler keeps working; we only draw the list.
 const PM = {sel: null, el: null, items: [], hi: 0, q: ''};
 const pmTouch = () => matchMedia('(pointer: coarse)').matches;   // phones and tablets keep their own native pickers
-function pmClose(refocus){ if (PM.el) PM.el.remove(); const s_ = PM.sel; PM.el = null; PM.sel = null; if (refocus && s_) try { s_.focus(); } catch {} }
+function pmClose(refocus){ if (PM.el) PM.el.remove(); const s_ = PM.sel; PM.el = null; PM.sel = null; PM.rect = null; if (refocus && s_ && s_.isConnected) try { s_.focus(); } catch {}
+  if (pmHeld) { pmHeld = false; dataSchedule(); } }   // a live update that came in while the menu was open
+// While a menu is open, live updates wait until it closes (they used to redraw the page under it, which left the menu
+// stuck in the top corner and its choice going nowhere). If the page is redrawn anyway, the menu finds its list again.
+let pmHeld = false;
+const pmKey = sel => ['id', 'name', 'data-change', 'data-input', 'data-id', 'data-k', 'data-f', 'aria-label'].map(a => sel.getAttribute(a)).join('|');
+function pmAnchor(){
+  if (!PM.sel) return null; if (PM.sel.isConnected) return PM.sel;
+  const key = PM.key, r0 = PM.rect; let best = null, bd = Infinity;
+  for (const x of document.querySelectorAll('select')) { if (x === PM.sel || pmKey(x) !== key) continue; const r = x.getBoundingClientRect(); const d = r0 ? Math.abs(r.top - r0.top) + Math.abs(r.left - r0.left) : 0; if (d < bd) { bd = d; best = x; } }
+  if (best) { best.value = PM.sel.value; PM.sel = best; }
+  return best;
+}
 function pmOptions(sel){
   const out = []; for (const node of sel.children) {
     if (node.tagName === 'OPTGROUP') { out.push({group: node.label}); for (const o of node.children) out.push({v: o.value, t: o.textContent, dis: o.disabled}); }
@@ -6307,13 +6349,13 @@ function pmPaint(){
   const h = PM.el.querySelector('.pm-it.hl'); if (h) h.scrollIntoView({block: 'nearest'});
 }
 function pmPlace(){
-  if (!PM.el || !PM.sel) return; const r = PM.sel.getBoundingClientRect(); const w = Math.max(r.width, PM.total > 10 ? 340 : 240);
+  if (!PM.el || !PM.sel) return; if (!pmAnchor()) { pmClose(); return; } const r = PM.sel.getBoundingClientRect(); PM.rect = {top: r.top, left: r.left}; const w = Math.max(r.width, PM.total > 10 ? 340 : 240);
   const below = innerHeight - r.bottom, h = Math.min(PM.el.scrollHeight, 380);
   PM.el.style.width = Math.min(w, innerWidth - 16) + 'px'; PM.el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
   if (below < h + 12 && r.top > below) { PM.el.style.top = ''; PM.el.style.bottom = (innerHeight - r.top + 6) + 'px'; } else { PM.el.style.bottom = ''; PM.el.style.top = (r.bottom + 6) + 'px'; }
 }
 function pmOpen(sel){
-  pmClose(); PM.sel = sel; PM.q = ''; PM.all = null; PM.ix = null; PM.total = null; const opts = pmOptions(sel).filter(o => !o.group);
+  pmClose(); PM.sel = sel; PM.key = pmKey(sel); PM.q = ''; PM.all = null; PM.ix = null; PM.total = null; const opts = pmOptions(sel).filter(o => !o.group);
   PM.hi = Math.max(0, opts.findIndex(o => o.v === sel.value));
   const search = opts.length > 10;
   const el = document.createElement('div'); el.className = 'pm'; el.setAttribute('role', 'listbox');
@@ -6322,8 +6364,8 @@ function pmOpen(sel){
   const inp_ = el.querySelector('input'); if (inp_) { inp_.focus(); inp_.addEventListener('input', () => { PM.q = inp_.value; PM.hi = 0; clearTimeout(PM.t); const go = () => { pmPaint(); pmPlace(); }; if (opts.length > 2000) PM.t = setTimeout(go, 90); else go(); }); } else el.tabIndex = -1, el.focus();
 }
 function pmPick(i){
-  const o = PM.items[i]; if (!o || o.dis) return; const sel = PM.sel;
-  pmClose(true);
+  const o = PM.items[i]; if (!o || o.dis) return; const sel = pmAnchor();
+  pmClose(true); if (!sel) return;
   if (sel.value !== o.v) { sel.value = o.v; sel.dispatchEvent(new Event('input', {bubbles: true})); sel.dispatchEvent(new Event('change', {bubbles: true})); }
 }
 document.addEventListener('mousedown', e => {
@@ -9292,6 +9334,16 @@ const A = {
   ctWho: d => { ui.ctWho = d.w; render(); },
   ctEmAll: d => { ui.ctEmAll = d.id; render(); },
   mailTeam: () => mailTeamModal(),
+  slowView: () => {
+    const L_ = SLOW.list.slice().reverse();
+    const line = n => `${new Date(n.at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'})} · ${(n.ms / 1000).toFixed(1)} s ${n.kind === 'frozen' ? 'frozen' : 'busy'} · on ${n.view}${n.modal ? ' (' + n.modal + ' open)' : ''} · ${n.mem ? n.mem + ' MB' : ''} · ${n.acts} activities loaded\n   ${n.what.length ? n.what.map(w => `${w.l} ${w.ms} ms`).join(' · ') : 'nothing in Paper Trail was running (likely the browser or computer itself)'}`;
+    const report = 'Paper Trail slow moments\n' + L_.map(line).join('\n');
+    openModal('Slow moments', L_.length ? `<p class="sub">The last ${L_.length} times Paper Trail froze for 0.3 seconds or more on this computer, newest first, with what it was busy doing. Copy this and send it to Claude.</p><pre class="slow-pre" style="max-height:50vh;overflow:auto;white-space:pre-wrap;font-size:.8rem;background:var(--surface-2);padding:10px;border-radius:8px">${esc(report)}</pre>
+      <div class="actrow" style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn" data-act="slowCopy">Copy report</button><button type="button" class="btn ghost" data-act="slowClear">Clear</button></div>` : `<p class="sub">No freezes noted on this computer yet. Next time Paper Trail feels stuck, come back here.</p>`, null, null);
+    SLOW.report = report;
+  },
+  slowCopy: () => { copyText(SLOW.report || ''); },
+  slowClear: () => { SLOW.list = []; try { localStorage.removeItem('pt-slow'); } catch {} closeModal(); toast('Cleared'); },
   mailSyncNow: () => { toast('Syncing your email history…'); mailSweep(true); },
   calNav: d => { calClose(); ui.calM = (ui.calM || 0) + (+d.d || 0); render(); },
   calToday: () => { calClose(); ui.calM = 0; render(); },
@@ -10066,6 +10118,14 @@ function fmtDate(s){ const d=fromIso(s); return d ? (String(d.getMonth()+1).padS
 function saveCur(){ const L = locs[cur]; LOC_FIELDS.forEach(f => L[f] = $(f).value); termUi(); }
 // "How many pickups?": the quote total is the price per pickup times the number typed in
 const pickupsOf = L => { const n = Math.floor(val(L.pickups)); return n > 1 ? n : 0; };
+// in the pickups box: which items are charged every pickup (all of them, unless you untick one)
+function pkItemsPaint(d){
+  const box = $("pkItems"); if(!box) return; const L = locs[cur], once = new Set(L.once || []);
+  const its = d.count ? d.items : [];
+  box.hidden = !its.length;
+  box.innerHTML = its.length ? `<div class="pk-h">Charged every pickup</div>` + its.map(l => `<label class="pk-it"><input type="checkbox" data-desc="${esc(l.desc)}"${once.has(l.desc) ? "" : " checked"}><span>${esc(l.desc)} <em>(${l.qty} &times; ${money(l.price)})</em></span></label>`).join("")
+    + `<p class="hint">Untick anything that isn't picked up every time, like 4 sharps containers for the year. It's charged once, after the pickups are multiplied.</p>` : "";
+}
 function termUi(){
   const L = locs[cur]; if(!L) return; const on = !!String(L.pickups || "").trim() || $("pkBox").dataset.open === "1";
   $("pkBox").hidden = !on; $("pkBtn").hidden = on; $("pkBtn").setAttribute("aria-expanded", on);
@@ -10139,25 +10199,33 @@ function pageData(L, i, S){
   add(val(L.qLbs), "Pounds", num("pLbs"));
   }
   L.extras.forEach(e => add(val(e.qty), e.desc || "Other item", val(e.price)));
-  const itemBase = lines.reduce((s,l)=>s+l.amount,0);
-  if(mode === "custom" && fuelPct > 0 && itemBase > 0){
-    const fee = Math.round(itemBase*fuelPct)/100; lines.push({qty:1, desc:"Fuel fee (" + fuelPct + "%)", price:fee, amount:fee});
-  }
-  if(S.env && itemBase > 0){
-    const fee = Math.round(itemBase*8)/100; lines.push({qty:1, desc:"Environmental Impact fee (8%)", price:fee, amount:fee});
-  }
-  if(S.cc){
-    const base = lines.reduce((s,l)=>s+l.amount,0);
-    if(base > 0){ const fee = Math.round(base*3.5)/100; lines.push({qty:1, desc:"CC fee (3.5%)", price:fee, amount:fee}); }
-  }
-  const subtotal = lines.reduce((s,l)=>s+l.amount,0);
-  const count = pickupsOf(L);
+  // with a number of pickups, an item can be charged once for the whole stretch instead of every pickup
+  // (4 sharps containers over the year, say): those are added after the pickups are multiplied, with their own fees
+  const count = pickupsOf(L), onceSet = new Set(count ? (L.once || []) : []);
+  const items = lines.splice(0), groups = [items.filter(l => !onceSet.has(l.desc)), items.filter(l => onceSet.has(l.desc))];
+  const fees = (g, once) => {
+    const out = g.map(l => Object.assign(l, {once}));
+    const itemBase = g.reduce((s,l)=>s+l.amount,0);
+    if(mode === "custom" && fuelPct > 0 && itemBase > 0){
+      const fee = Math.round(itemBase*fuelPct)/100; out.push({qty:1, desc:"Fuel fee (" + fuelPct + "%)", price:fee, amount:fee, once, fee:true});
+    }
+    if(S.env && itemBase > 0){
+      const fee = Math.round(itemBase*8)/100; out.push({qty:1, desc:"Environmental Impact fee (8%)", price:fee, amount:fee, once, fee:true});
+    }
+    if(S.cc){
+      const base = out.reduce((s,l)=>s+l.amount,0);
+      if(base > 0){ const fee = Math.round(base*3.5)/100; out.push({qty:1, desc:"CC fee (3.5%)", price:fee, amount:fee, once, fee:true}); }
+    }
+    return out;
+  };
+  lines.push(...fees(groups[0], false), ...fees(groups[1], true));
+  const subtotal = lines.filter(l => !l.once).reduce((s,l)=>s+l.amount,0), onceTotal = lines.filter(l => l.once).reduce((s,l)=>s+l.amount,0);
   return Object.assign({}, S, {
     site: L.site.trim(),
     quoteFor: L.site.trim() ? [S.cust.split("\n")[0].trim(), L.site.trim()].filter(Boolean).join("\n") : S.cust,
     service: serviceText(L) + (count ? `, ${count} pickups` : ""), notes: L.notes.trim(),
-    pageNo: i+1, pages: locs.length, lines, subtotal, count,
-    total: count ? Math.round(subtotal * count * 100) / 100 : subtotal
+    pageNo: i+1, pages: locs.length, lines, subtotal, count, onceTotal, items,
+    total: count ? Math.round((subtotal * count + onceTotal) * 100) / 100 : subtotal
   });
 }
 
@@ -10175,8 +10243,12 @@ function renderPrices(){
 function renderPreview(){
   $("paper").classList.toggle("mw", isMW());
   const d = pageData(locs[cur], cur, shared());
-  const rows = d.lines.length ? d.lines.map(l => `<tr><td>${l.qty}</td><td>${esc(l.desc)}</td><td class="r">${money(l.price)}</td><td class="r">${money(l.amount)}</td></tr>`).join("")
-    : `<tr class="empty"><td colspan="4">Add a quantity on the left to see line items here.</td></tr>`;
+  const row = l => `<tr><td>${l.qty}</td><td>${esc(l.desc)}</td><td class="r">${money(l.price)}</td><td class="r">${money(l.amount)}</td></tr>`;
+  const split = d.count && d.onceTotal > 0, sec = t => `<tr class="sec"><td colspan="4">${t}</td></tr>`;
+  const rows = !d.lines.length ? `<tr class="empty"><td colspan="4">Add a quantity on the left to see line items here.</td></tr>`
+    : split ? (d.lines.some(l => !l.once) ? sec("Each pickup") : "") + d.lines.filter(l => !l.once).map(row).join("") + sec("Total for all " + d.count + " pickups") + d.lines.filter(l => l.once).map(row).join("")
+    : d.lines.map(row).join("");
+  pkItemsPaint(d);
   $("pageInfo").textContent = d.pages > 1 ? "Page " + d.pageNo + " of " + d.pages : "This is what the customer gets";
   $("paper").innerHTML = `
     <div class="p-head">
@@ -10199,6 +10271,7 @@ function renderPreview(){
     <div class="p-tot">
       <div><span>${d.count ? "Per pickup" : "Subtotal"}</span><span>${money(d.subtotal)}</span></div>
       ${d.count ? `<div><span>Pickups</span><span>&times; ${d.count}</span></div>` : ""}
+      ${split ? `<div><span>Not per pickup</span><span>${money(d.onceTotal)}</span></div>` : ""}
       <div class="grand"><span>${d.count ? "Estimated total for " + d.count + " pickups" : "Estimated total"}</span><span>${money(d.total)}</span></div>
     </div>
     <div class="p-foot">${brand().cert}<ul>${brand().perks.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>
@@ -10375,7 +10448,12 @@ function drawPage(doc, d){
   };
   header();
   doc.setDrawColor(220); doc.setLineWidth(.5);
-  d.lines.forEach(l => {
+  const split = d.count && d.onceTotal > 0;
+  const secRow = t => { if(y + 20 > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); } doc.setFont("helvetica","bold"); doc.text(t, cols.desc, y+14); doc.setFont("helvetica","normal"); y += 20; doc.line(M, y, R, y); };
+  const ordered = split ? [...d.lines.filter(l => !l.once), ...d.lines.filter(l => l.once)] : d.lines;
+  ordered.forEach((l, k) => {
+    if(split && k === 0 && !l.once) secRow("Each pickup");
+    if(split && l.once && (k === 0 || !ordered[k-1].once)) secRow("Total for all " + d.count + " pickups");
     const dl = doc.splitTextToSize(l.desc, 250);
     const h = Math.max(20, dl.length*12 + 8);
     if(y + h > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); }
@@ -10385,7 +10463,7 @@ function drawPage(doc, d){
     y += h; doc.line(M, y, R, y);
   });
 
-  const totals = d.count ? [["Per pickup", money(d.subtotal)], ["Pickups", "x " + d.count]] : [["Subtotal", money(d.subtotal)]];
+  const totals = d.count ? [["Per pickup", money(d.subtotal)], ["Pickups", "x " + d.count]].concat(split ? [["Not per pickup", money(d.onceTotal)]] : []) : [["Subtotal", money(d.subtotal)]];
   if(y + 60 > FOOT_TOP){ doc.addPage(); y = 48; }
   y += 8;
   const tx = R - 220;
@@ -10635,6 +10713,8 @@ function startHistory(){
   $("svcNeed").onclick = () => setService(false);
   $("freq").addEventListener("change", () => { $("freqOtherBox").hidden = $("freq").value !== "other"; });
   $("pkBtn").addEventListener("click", () => { $("pkBox").dataset.open = "1"; termUi(); $("pickups").focus(); });
+  $("pkItems").addEventListener("change", e => { const c = e.target.closest("input[data-desc]"); if(!c) return; const L = locs[cur]; const s_ = new Set(L.once || []);
+    if(c.checked) s_.delete(c.dataset.desc); else s_.add(c.dataset.desc); L.once = [...s_]; renderPreview(); });
   $("pkClear").addEventListener("click", () => { $("pickups").value = ""; $("pkBox").dataset.open = ""; saveCur(); renderPreview(); });
   $("terms").onchange = () => { const c = $("terms").value === "custom"; $("termsCustomBox").hidden = !c; if(c) $("termsCustom").focus(); renderPreview(); };
   $("valid").addEventListener("input", () => { validTouched = true; });
@@ -10793,7 +10873,7 @@ function isOpenNow(){ return !host.hidden; }
 async function persist(status, S, pages){
   const coRaw = $("co").value; if(!coRaw) return null; const coId = coRaw === "__none" ? "" : coRaw;
   if(!$("qnum").value.trim()) $("qnum").value = api.nextQuoteNo();
-  const items = pages.flatMap(p => p.lines.map(l => ({desc: (pages.length > 1 ? "Location " + p.pageNo + ": " : "") + l.desc, qty: l.qty, price: l.price})));
+  const items = pages.flatMap(p => p.lines.map(l => ({desc: (pages.length > 1 ? "Location " + p.pageNo + ": " : "") + l.desc, qty: l.qty, price: l.price, ...(l.once ? {once: true} : {})})));
   const total = Math.round(pages.reduce((s,p) => s + p.total, 0) * 100) / 100;
   const id = await api.saveQuote(ctx.quoteId, {companyId: coId, custName: coId ? "" : (S.cust || "").split("\n")[0].trim(), dealId: coId ? $("deal").value : "", number: $("qnum").value.trim(), status,
     quoteDate: S.date, validUntil: S.valid, preparedBy: S.rep, items, total, serviceLine: isMW() ? "mw" : "shred", pricing: mode, locations: pages.length, state: snapshotState()});
@@ -10853,7 +10933,7 @@ const IDB = (() => {
   let p = null;
   const open = () => p || (p = new Promise((res, rej) => { try { const r = indexedDB.open('papertrail-cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('c'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
   const tx = (mode, fn) => open().then(d => new Promise(res => { try { const t = d.transaction('c', mode); const st = t.objectStore('c'); const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => res(null); t.onabort = () => res(null); } catch { res(null); } })).catch(() => null);
-  return {get: k => tx('readonly', st => st.get(k)), set: (k, v) => tx('readwrite', st => { st.put(v, k); }), clear: () => tx('readwrite', st => { st.clear(); })};
+  return {get: k => tx('readonly', st => st.get(k)), set: (k, v) => tx('readwrite', st => { const t0 = performance.now(); st.put(v, k); slowNote('Saving the offline copy (' + String(k).split('|').pop() + ')', t0); }), clear: () => tx('readwrite', st => { st.clear(); })};
 })();
 const SB_PAGE = 1000;
 // Synced emails older than 6 months stay on the server: they load when you open their account or contact, and a small
@@ -10923,7 +11003,7 @@ function makeSupaDb(sb, uidKey){
   async function catchUp(c){
     const x0 = (subs[c] || []).find(x => x.ready); if (!x0 || !maxTs[c]) return;
     const changed = await pages(() => F(c, sb.from('records').select('id,data,updated_at').eq('col', c).gt('updated_at', since(maxTs[c]))).order('id'));
-    for (const r of changed) { for (const x of subs[c] || []) x.map[r.id] = r.data || {}; bump(c, r.updated_at); }
+    const t0 = performance.now(); for (const r of changed) { for (const x of subs[c] || []) x.map[r.id] = r.data || {}; bump(c, r.updated_at); } slowNote('Catching up on ' + c + ' (' + changed.length + ')', t0);
     if (changed.length) useAdd('catch', jsonSize(changed) + 200);
     const {count, error} = await retry(() => F(c, sb.from('records').select('id', {count: 'exact', head: true}).eq('col', c)));
     if (!error && count !== nKeys(c, x0.map)) {
@@ -11573,7 +11653,7 @@ async function boot(){
   if (d) {
     db = d; live = true; ptlStart();
     for (const c of COLS) {
-      db.collection(c).onSnapshot(snap => { const o = snap.map ? Object.assign({}, snap.map) : {}; if (!snap.map) snap.docs.forEach(x => { o[x.id] = x.data(); }); REAL[c] = o; if (!DEMO) S[c] = o; if (c === 'activities' && !loaded[c]) setTimeout(oldIdxLoad, 4000); loaded[c] = true; if (c === 'companies') { hayReset(); acctHeal(); } else if (c === 'contacts' || c === 'deals') hayWarmSoon(); dataSchedule(); },
+      db.collection(c).onSnapshot(snap => { const t0_ = performance.now(); try { const o = snap.map ? Object.assign({}, snap.map) : {}; if (!snap.map) snap.docs.forEach(x => { o[x.id] = x.data(); }); REAL[c] = o; if (!DEMO) S[c] = o; if (c === 'activities' && !loaded[c]) setTimeout(oldIdxLoad, 4000); loaded[c] = true; if (c === 'companies') { hayReset(); acctHeal(); } else if (c === 'contacts' || c === 'deals') hayWarmSoon(); dataSchedule(); } finally { slowNote('New ' + c + ' data', t0_); } },
         err => { loaded[c] = true; if (err && err.code === 'revoked') { canWrite = false; toast('Your access to this CRM changed. Reload to continue.', 'bad'); } else toast(`Couldn't load your ${({companies: 'accounts', deals: 'opportunities'})[c] || c} after three tries${err && err.message ? ` (${String(err.message).slice(0, 90)})` : ''}. Reload the page.`, 'bad'); schedule(); });
     }
     if (!SUPA) db.doc('meta/team').onSnapshot(snap => { team = snap.exists ? {ids: snap.data().ids || []} : {ids: []}; schedule(); if (!$('#modal').hidden && $('#teamList')) { const keepQ = $('#teamQ')?.value; teamModal(); if (keepQ) { $('#teamQ').value = keepQ; } } }, () => {});
