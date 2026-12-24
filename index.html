@@ -1730,7 +1730,7 @@ html[data-look="inlet"] .mcal{display:none}
 <div id="toasts" aria-live="polite"></div>
 <div id="qbHost" hidden></div>
 <template id="qbTpl"><style>
-.pk{margin-top:4px}.pk-items{margin-top:10px;display:grid;gap:6px}.pk-items[hidden]{display:none}.pk-h{font-weight:600;font-size:13px}#pkItems .pk-it{display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:14px;font-weight:500;cursor:pointer;margin:0;text-align:left}#pkItems .pk-it input{width:auto;min-width:0;height:auto;flex:0 0 auto;margin:3px 0 0;padding:0}#pkItems .pk-it span{flex:1 1 auto;text-align:left}#pkItems .pk-it em{font-style:normal;opacity:.7}.p-t tr.sec td{font-weight:700;background:#f3f5f1;font-size:12px;letter-spacing:.02em}.pkbtn{font:inherit;font-weight:600;font-size:14px;padding:8px 14px;border-radius:999px;border:1px dashed currentColor;background:none;color:var(--accent,#415a18);cursor:pointer}.pkbtn[hidden]{display:none}.pkrow{display:flex;gap:8px;align-items:center}.pkrow input{max-width:140px}.pkx{font:inherit;font-size:13px;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer}
+.pk{margin-top:4px}.pk-items{margin-top:10px;display:grid;gap:6px}.pk-items[hidden]{display:none}.pk-h{font-weight:600;font-size:13px}#pkItems .pk-it{display:flex;gap:8px;align-items:flex-start;justify-content:flex-start;font-size:14px;font-weight:500;cursor:pointer;margin:0;text-align:left}#pkItems .pk-it input{width:auto;min-width:0;height:auto;flex:0 0 auto;margin:3px 0 0;padding:0}#pkItems .pk-it span{flex:1 1 auto;text-align:left}#pkItems .pk-it em{font-style:normal;opacity:.7}.p-t tr.sec td{font-weight:700;background:#f3f5f1;font-size:12px;letter-spacing:.02em}.p-t tr.svc td{font-weight:800;font-size:13px;color:#415a18;border-bottom:2px solid #415a18;padding-top:12px}.p-t tr.svc-mw td{color:#c8161f;border-bottom-color:#c8161f}.p-t tr.svc td span{font-weight:500;color:#555}#pkItems .pk-sub{font-size:12px;font-weight:700;opacity:.75;margin-top:4px}.pkbtn{font:inherit;font-weight:600;font-size:14px;padding:8px 14px;border-radius:999px;border:1px dashed currentColor;background:none;color:var(--accent,#415a18);cursor:pointer}.pkbtn[hidden]{display:none}.pkrow{display:flex;gap:8px;align-items:center}.pkrow input{max-width:140px}.pkx{font:inherit;font-size:13px;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer}
 :host([hidden]){display:none!important}
 :host{display:block;
   --bg:#eef0e8; --panel:#ffffff; --ink:#1f2418; --muted:#5f6656; --line:#d5d9cb;
@@ -1835,7 +1835,7 @@ table.p-t{width:100%;border-collapse:collapse;margin-top:14px}
 .citem .check{margin:0}
 .citem .row{margin:10px 0 0}
 .citem .tot{font-size:13px;color:var(--muted);margin-top:6px;text-align:right}
-.seg.seg4{grid-template-columns:repeat(4,1fr)}
+.seg.seg4{grid-template-columns:repeat(4,1fr)}.seg.seg3{grid-template-columns:repeat(3,1fr)}.extra .xsec{grid-column:1 / -1}.csec{margin:14px 0 6px;display:grid;gap:2px}.csec:first-child{margin-top:0}.csec b{font-size:15px;color:#415a18}.csec-mw b{color:#c8161f}.csec span{font-size:13px;opacity:.75}.seg.seg3 button+button{border-left:1px solid var(--line)}
 .seg.seg4 button+button{border-left:1px solid var(--line)}
 .topbtns{display:flex;gap:8px}
 .backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20}
@@ -1886,9 +1886,10 @@ table.p-t{width:100%;border-collapse:collapse;margin-top:14px}
       </div>
       <div id="fuelBox" hidden style="margin-top:14px">
         <label>Service line</label>
-        <div class="seg" role="group" aria-label="Service line" style="margin-bottom:14px">
+        <div class="seg seg3" role="group" aria-label="Service line" style="margin-bottom:14px">
           <button type="button" id="lineShred" aria-pressed="true">Shredding</button>
           <button type="button" id="lineMw" aria-pressed="false">Medical waste</button>
+          <button type="button" id="lineBoth" aria-pressed="false">Both</button>
         </div>
         <label>Fuel fee</label>
         <div class="seg seg4" role="group" aria-label="Fuel fee" id="fuelSeg" style="margin-bottom:0">
@@ -1972,6 +1973,18 @@ table.p-t{width:100%;border-collapse:collapse;margin-top:14px}
         <button type="button" class="pkbtn" id="pkBtn" aria-expanded="false">How many pickups?</button>
         <div id="pkBox" hidden><label for="pickups">How many pickups</label><div class="pkrow"><input id="pickups" type="number" min="1" step="1" inputmode="numeric" placeholder="1"><button type="button" class="pkx" id="pkClear">Remove</button></div>
         <p class="hint">The price per pickup is multiplied by this number for the total.</p><div id="pkItems" class="pk-items" hidden></div></div>
+      </div>
+      <div class="field mwsched" id="mwSched" hidden>
+        <label class="check"><input type="checkbox" id="mwOwn"> Medical waste is on its own schedule</label>
+        <div id="mwSchedBox" hidden>
+          <div class="row">
+            <div><label for="mwFreq">Medical waste: how often</label>
+              <select id="mwFreq"><option>Weekly</option><option>Every 2 weeks</option><option>Every 4 weeks</option><option selected>Monthly</option><option>Quarterly</option><option value="other">Other…</option></select></div>
+            <div><label for="mwPickups">Medical waste pickups</label><input id="mwPickups" type="number" min="1" step="1" inputmode="numeric" placeholder="1"></div>
+          </div>
+          <div id="mwFreqOtherBox" hidden><label for="mwFreqOther">Describe it</label><input id="mwFreqOther" placeholder="Every 8 weeks"></div>
+          <p class="hint">The schedule and pickups above are for shredding; these are for medical waste.</p>
+        </div>
       </div>
       <div class="field">
         <label for="notes">Comments or special instructions</label>
@@ -10081,7 +10094,7 @@ function customParts(it, c){
   if(!it.split) return [{name:it.name, price:c.price, qty:c.qty}];
   return [{name:"Initial " + it.name, price:c.price, qty:c.qty}, {name:"Additional " + it.plural, price:c.addPrice || "", qty:c.addQty || ""}];
 }
-const newLoc = () => ({siteDiff:false, site:"", recurring:true, freq:"Every 4 weeks", freqOther:"", pickups:"", notes:"", qStop:"1", qCon:"0", q65:"0", q95:"0", qLbs:"0", custom:newCustom(), purge:newPurge(), mw:newMw(), mwPurge:newMwPurge(), extras:[]});
+const newLoc = () => ({siteDiff:false, site:"", recurring:true, freq:"Every 4 weeks", freqOther:"", pickups:"", mwOwn:false, mwFreq:"Monthly", mwFreqOther:"", mwPickups:"", notes:"", qStop:"1", qCon:"0", q65:"0", q95:"0", qLbs:"0", custom:newCustom(), purge:newPurge(), mw:newMw(), mwPurge:newMwPurge(), extras:[]});
 let mode = "state";
 let line = "shred";
 const MW_ITEMS = [
@@ -10093,6 +10106,9 @@ const MW_PRICE = {"15":55, "28":75, "95":105};
 const newMw = () => Object.fromEntries(MW_ITEMS.map(it => [it.key, {on:false, price:String(it.def), qty:"1", addPrice:String(it.def), addQty:"0"}]));
 const newMwPurge = () => ({size:"28", price:"75", qty:"1", addPrice:"75", addQty:"0"});
 const isMW = () => mode === "custom" && line === "mw";
+// "Both": one quote with a Shredding section and a Medical waste section (custom prices), each with its own items and fees
+const isBoth = () => mode === "custom" && line === "both";
+const hasMW = () => isMW() || isBoth();
 function mwPurgeParts(c){
   return [{name:"Initial " + c.size + " Gallon Container", price:c.price, qty:c.qty}, {name:"Additional " + c.size + " Gallon Containers", price:c.addPrice, qty:c.addQty}];
 }
@@ -10102,13 +10118,16 @@ const BRANDS = {
     perks:["Local & family owned","Over 600 5-star Google reviews","NAID AAA certified","Over $2 million in liability insurance"]},
   mw: {color:[200,22,31], name:"All Points Medical Waste",
     cert:"Upon completion of service, a manifest will be issued.",
-    perks:["Women owned","Over 160 5-star Google reviews","Over $2 million in liability insurance","Compliance portal"]}
+    perks:["Women owned","Over 160 5-star Google reviews","Over $2 million in liability insurance","Compliance portal"]},
+  both: {color:[65,90,24], name:"All Points Mobile Shredding & Medical Waste",
+    cert:"Upon completion, you will be issued a Certificate of Destruction stating you have complied with all state and federal laws regarding the proper disposal of your confidential documents. All shredded paper will be recycled. A manifest will be issued upon completion of medical waste service.",
+    perks:["Local, family & women owned","NAID AAA certified","Over 600 5-star Google reviews for shredding","Over 160 5-star Google reviews for medical waste","Over $2 million in liability insurance","Medical waste compliance portal"]}
 };
-const brand = () => BRANDS[isMW() ? "mw" : "shred"];
+const brand = () => BRANDS[isBoth() ? "both" : isMW() ? "mw" : "shred"];
 let fuelPct = 0;
 let locs = [newLoc()];
 let cur = 0;
-const LOC_FIELDS = ["site","freq","freqOther","pickups","notes","qStop","qCon","q65","q95","qLbs"];
+const LOC_FIELDS = ["site","freq","freqOther","pickups","mwFreq","mwFreqOther","mwPickups","notes","qStop","qCon","q65","q95","qLbs"];
 
 function iso(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function fromIso(s){ if(!s) return null; const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); }
@@ -10117,17 +10136,28 @@ function fmtDate(s){ const d=fromIso(s); return d ? (String(d.getMonth()+1).padS
 /* ---------- location state <-> form ---------- */
 function saveCur(){ const L = locs[cur]; LOC_FIELDS.forEach(f => L[f] = $(f).value); termUi(); }
 // "How many pickups?": the quote total is the price per pickup times the number typed in
-const pickupsOf = L => { const n = Math.floor(val(L.pickups)); return n > 1 ? n : 0; };
+const pickupsN = x => { const n = Math.floor(val(x)); return n > 1 ? n : 0; };
+const pickupsOf = L => pickupsN(L.pickups);
+const mwOwnOn = L => isBoth() && L.recurring && !!L.mwOwn;   // medical waste on its own schedule
+const secCount = (L, kind) => kind === "mw" && mwOwnOn(L) ? pickupsN(L.mwPickups) : pickupsOf(L);
+const onceKey = (kind, desc) => isBoth() ? kind + "|" + desc : desc;
 // with a number of pickups, each line's amount is for all of them (items charged once already are)
-const lineAmt = (l, d) => d.count && !l.once ? Math.round(l.amount * d.count * 100) / 100 : l.amount;
-const amtHead = d => d.count ? `Amount for ${d.count} pickups` : "Amount";
+const secOf = (d, l) => (d.secs || []).find(x => x.kind === l.kind) || d;
+const lineAmt = (l, d) => { const c = secOf(d, l).count; return c && !l.once ? Math.round(l.amount * c * 100) / 100 : l.amount; };
+const amtHead = d => { const cs = [...new Set((d.secs || [d]).map(x => x.count))]; return cs.length === 1 && cs[0] ? `Amount for ${cs[0]} pickups` : "Amount"; };
 // in the pickups box: which items are charged every pickup (all of them, unless you untick one)
 function pkItemsPaint(d){
   const box = $("pkItems"); if(!box) return; const L = locs[cur], once = new Set(L.once || []);
-  const its = d.count ? d.items : [];
-  box.hidden = !its.length;
-  box.innerHTML = its.length ? `<div class="pk-h">Charged every pickup</div>` + its.map(l => `<label class="pk-it"><input type="checkbox" data-desc="${esc(l.desc)}"${once.has(l.desc) ? "" : " checked"}><span>${esc(l.desc)} <em>(${l.qty} &times; ${money(l.price)})</em></span></label>`).join("")
+  const secs = (d.secs || []).filter(x => x.count && x.items.length);
+  box.hidden = !secs.length;
+  const it = (x, l) => { const k = onceKey(x.kind, l.desc); return `<label class="pk-it"><input type="checkbox" data-desc="${esc(k)}"${once.has(k) ? "" : " checked"}><span>${esc(l.desc)} <em>(${l.qty} &times; ${money(l.price)})</em></span></label>`; };
+  box.innerHTML = secs.length ? `<div class="pk-h">Charged every pickup</div>` + secs.map(x => (d.both ? `<div class="pk-sub">${x.title}</div>` : "") + x.items.map(l => it(x, l)).join("")).join("")
     + `<p class="hint">Untick anything that isn't picked up every time, like 4 sharps containers for the year. It's charged once, after the pickups are multiplied.</p>` : "";
+}
+function mwSchedUi(){
+  const L = locs[cur]; if(!L || !$("mwSched")) return; const show = isBoth() && L.recurring;
+  $("mwSched").hidden = !show; $("mwOwn").checked = !!L.mwOwn; $("mwSchedBox").hidden = !(show && L.mwOwn);
+  $("mwFreqOtherBox").hidden = $("mwFreq").value !== "other";
 }
 function termUi(){
   const L = locs[cur]; if(!L) return; const on = !!String(L.pickups || "").trim() || $("pkBox").dataset.open === "1";
@@ -10140,7 +10170,7 @@ function loadCur(){
   $("svcNeed").setAttribute("aria-pressed", !L.recurring);
   $("freqRow").hidden = !L.recurring;
   $("freqOtherBox").hidden = L.freq !== "other";
-  $("pkBox").dataset.open = ""; termUi();
+  $("pkBox").dataset.open = ""; termUi(); mwSchedUi();
   $("siteDiff").checked = !!(L.siteDiff || L.site);
   $("siteBox").hidden = !$("siteDiff").checked;
   renderExtras();
@@ -10169,6 +10199,13 @@ function renderTabs(){
 }
 
 /* ---------- data ---------- */
+const fqText = (f, other) => (f === "other" ? (String(other || "").trim() || "Other") : f).toLowerCase();
+function serviceTextBoth(L, secs){
+  if(!L.recurring) return "Shredding and medical waste purge service";
+  const pk = n => n ? `, ${n} pickups` : "";
+  if(!mwOwnOn(L)) return "Recurring shredding and medical waste service, " + fqText(L.freq, L.freqOther) + pk(secs[0].count);
+  return "Recurring shredding service, " + fqText(L.freq, L.freqOther) + pk(secs[0].count) + "; medical waste service, " + fqText(L.mwFreq, L.mwFreqOther) + pk(secs[1].count);
+}
 function serviceText(L){
   const kind = isMW() ? "medical waste " : "";
   if(!L.recurring) return mode === "custom" ? (isMW() ? "Medical waste purge service" : "Purge service") : "As-needed service (on call)";
@@ -10181,54 +10218,66 @@ function shared(){
     rep: $("rep").value.trim(), email: $("email").value.trim(),
     terms: $("terms").value === "custom" ? $("termsCustom").value.trim() : $("terms").value,
     cc: mode === "custom" && $("ccOn").checked,
-    env: isMW() && $("envOn").checked
+    env: hasMW() && $("envOn").checked
   };
 }
-function pageData(L, i, S){
+// one section's items: state contract, custom shredding, or medical waste
+function sectionItems(L, kind){
   const lines = [];
   const add = (qty, desc, price) => { if(qty > 0) lines.push({qty, desc, price, amount: qty*price}); };
-  if(mode === "custom"){
-    if(isMW()){
-      if(isPurge(L)) mwPurgeParts(L.mwPurge).forEach(pt => add(val(pt.qty), pt.name, val(pt.price)));
-      else MW_ITEMS.forEach(it => { const c = L.mw[it.key]; if(c.on) customParts(it, c).forEach(pt => add(val(pt.qty), pt.name, val(pt.price))); });
-    }
-    else if(isPurge(L)) PURGE_ITEMS.forEach(it => { const c = L.purge[it.key]; add(val(c.qty), it.name, val(c.price)); });
+  if(kind === "mw"){
+    if(isPurge(L)) mwPurgeParts(L.mwPurge).forEach(pt => add(val(pt.qty), pt.name, val(pt.price)));
+    else MW_ITEMS.forEach(it => { const c = L.mw[it.key]; if(c.on) customParts(it, c).forEach(pt => add(val(pt.qty), pt.name, val(pt.price))); });
+  } else if(kind === "shred"){
+    if(isPurge(L)) PURGE_ITEMS.forEach(it => { const c = L.purge[it.key]; add(val(c.qty), it.name, val(c.price)); });
     else CUSTOM_ITEMS.forEach(it => { const c = L.custom[it.key]; if(c.on) customParts(it, c).forEach(pt => add(val(pt.qty), pt.name, val(pt.price))); });
   } else {
-  add(val(L.qStop), L.recurring ? "Stop fee, recurring service" : "Stop fee, as-needed service", L.recurring ? num("pRec") : num("pNeed"));
-  add(val(L.qCon), "Console", num("pCon"));
-  add(val(L.q65), "65 gallon bin", num("p65"));
-  add(val(L.q95), "95 gallon bin", num("p95"));
-  add(val(L.qLbs), "Pounds", num("pLbs"));
+    add(val(L.qStop), L.recurring ? "Stop fee, recurring service" : "Stop fee, as-needed service", L.recurring ? num("pRec") : num("pNeed"));
+    add(val(L.qCon), "Console", num("pCon"));
+    add(val(L.q65), "65 gallon bin", num("p65"));
+    add(val(L.q95), "95 gallon bin", num("p95"));
+    add(val(L.qLbs), "Pounds", num("pLbs"));
   }
-  L.extras.forEach(e => add(val(e.qty), e.desc || "Other item", val(e.price)));
+  // with both services, each extra line says which one it belongs to (shredding unless set)
+  L.extras.forEach(e => { if(!isBoth() || (e.sec === "mw" ? "mw" : "shred") === kind) add(val(e.qty), e.desc || "Other item", val(e.price)); });
+  return lines;
+}
+function pageData(L, i, S){
+  const kinds = mode !== "custom" ? ["state"] : isBoth() ? ["shred", "mw"] : [isMW() ? "mw" : "shred"];
+  const onceSet = new Set(L.once || []);
   // with a number of pickups, an item can be charged once for the whole stretch instead of every pickup
   // (4 sharps containers over the year, say): those are added after the pickups are multiplied, with their own fees
-  const count = pickupsOf(L), onceSet = new Set(count ? (L.once || []) : []);
-  const items = lines.splice(0), groups = [items.filter(l => !onceSet.has(l.desc)), items.filter(l => onceSet.has(l.desc))];
-  const fees = (g, once) => {
-    const out = g.map(l => Object.assign(l, {once}));
-    const itemBase = g.reduce((s,l)=>s+l.amount,0);
-    if(mode === "custom" && fuelPct > 0 && itemBase > 0){
-      const fee = Math.round(itemBase*fuelPct)/100; out.push({qty:1, desc:"Fuel fee (" + fuelPct + "%)", price:fee, amount:fee, once, fee:true});
-    }
-    if(S.env && itemBase > 0){
-      const fee = Math.round(itemBase*8)/100; out.push({qty:1, desc:"Environmental Impact fee (8%)", price:fee, amount:fee, once, fee:true});
-    }
-    if(S.cc){
-      const base = out.reduce((s,l)=>s+l.amount,0);
-      if(base > 0){ const fee = Math.round(base*3.5)/100; out.push({qty:1, desc:"CC fee (3.5%)", price:fee, amount:fee, once, fee:true}); }
-    }
-    return out;
-  };
-  lines.push(...fees(groups[0], false), ...fees(groups[1], true));
-  const subtotal = lines.filter(l => !l.once).reduce((s,l)=>s+l.amount,0), onceTotal = lines.filter(l => l.once).reduce((s,l)=>s+l.amount,0);
+  const secs = kinds.map(kind => {
+    const count = secCount(L, kind), items = sectionItems(L, kind);
+    const isOnce = l => !!count && onceSet.has(onceKey(kind, l.desc));
+    const fees = (g, once) => {
+      const out = g.map(l => Object.assign(l, {once, kind}));
+      const itemBase = g.reduce((s,l)=>s+l.amount,0);
+      if(mode === "custom" && fuelPct > 0 && itemBase > 0){
+        const fee = Math.round(itemBase*fuelPct)/100; out.push({qty:1, desc:"Fuel fee (" + fuelPct + "%)", price:fee, amount:fee, once, kind, fee:true});
+      }
+      if(S.env && kind === "mw" && itemBase > 0){
+        const fee = Math.round(itemBase*8)/100; out.push({qty:1, desc:"Environmental Impact fee (8%)", price:fee, amount:fee, once, kind, fee:true});
+      }
+      if(S.cc){
+        const base = out.reduce((s,l)=>s+l.amount,0);
+        if(base > 0){ const fee = Math.round(base*3.5)/100; out.push({qty:1, desc:"CC fee (3.5%)", price:fee, amount:fee, once, kind, fee:true}); }
+      }
+      return out;
+    };
+    const lines = [...fees(items.filter(l => !isOnce(l)), false), ...fees(items.filter(isOnce), true)];
+    const subtotal = lines.filter(l => !l.once).reduce((s,l)=>s+l.amount,0), onceTotal = lines.filter(l => l.once).reduce((s,l)=>s+l.amount,0);
+    return {kind, title: kind === "mw" ? "Medical waste" : "Shredding", count, items, lines, subtotal, onceTotal, total: count ? Math.round((subtotal * count + onceTotal) * 100) / 100 : subtotal};
+  });
+  const one = secs.length === 1 ? secs[0] : null;
   return Object.assign({}, S, {
     site: L.site.trim(),
     quoteFor: L.site.trim() ? [S.cust.split("\n")[0].trim(), L.site.trim()].filter(Boolean).join("\n") : S.cust,
-    service: serviceText(L) + (count ? `, ${count} pickups` : ""), notes: L.notes.trim(),
-    pageNo: i+1, pages: locs.length, lines, subtotal, count, onceTotal, items,
-    total: count ? Math.round((subtotal * count + onceTotal) * 100) / 100 : subtotal
+    service: one ? serviceText(L) + (one.count ? `, ${one.count} pickups` : "") : serviceTextBoth(L, secs), notes: L.notes.trim(),
+    pageNo: i+1, pages: locs.length, secs, both: !one,
+    lines: secs.flatMap(x => x.lines), items: secs.flatMap(x => x.items),
+    subtotal: one ? one.subtotal : secs.reduce((s,x)=>s+x.subtotal,0), count: one ? one.count : 0, onceTotal: one ? one.onceTotal : 0,
+    total: Math.round(secs.reduce((s,x)=>s+x.total,0) * 100) / 100
   });
 }
 
@@ -10248,9 +10297,14 @@ function renderPreview(){
   const d = pageData(locs[cur], cur, shared());
   const row = l => `<tr><td>${l.qty}</td><td>${esc(l.desc)}</td><td class="r">${money(l.price)}</td><td class="r">${money(lineAmt(l, d))}</td></tr>`;
   const split = d.count && d.onceTotal > 0, sec = t => `<tr class="sec"><td colspan="4">${t}</td></tr>`;
+  // one section's rows, split into "Each pickup" and "Total for all N pickups" when some items are charged once
+  const secRows = x => x.count && x.onceTotal > 0
+    ? (x.lines.some(l => !l.once) ? sec("Each pickup") : "") + x.lines.filter(l => !l.once).map(row).join("") + sec("Total for all " + x.count + " pickups") + x.lines.filter(l => l.once).map(row).join("")
+    : x.lines.map(row).join("");
+  const svcHead = x => `<tr class="svc svc-${x.kind}"><td colspan="4">${x.title}${x.count ? ` <span>· ${money(x.subtotal)} per pickup &times; ${x.count}</span>` : ""}</td></tr>`;
   const rows = !d.lines.length ? `<tr class="empty"><td colspan="4">Add a quantity on the left to see line items here.</td></tr>`
-    : split ? (d.lines.some(l => !l.once) ? sec("Each pickup") : "") + d.lines.filter(l => !l.once).map(row).join("") + sec("Total for all " + d.count + " pickups") + d.lines.filter(l => l.once).map(row).join("")
-    : d.lines.map(row).join("");
+    : d.both ? d.secs.filter(x => x.lines.length).map(x => svcHead(x) + secRows(x)).join("")
+    : secRows(d.secs[0]);
   pkItemsPaint(d);
   $("pageInfo").textContent = d.pages > 1 ? "Page " + d.pageNo + " of " + d.pages : "This is what the customer gets";
   $("paper").innerHTML = `
@@ -10271,11 +10325,11 @@ function renderPreview(){
     <div class="p-service"><div class="p-lbl">Service</div><div>${esc(d.service)}</div>
       ${d.notes ? `<div class="p-lbl" style="margin-top:6px">Comments or special instructions</div><div style="white-space:pre-line">${esc(d.notes)}</div>` : ""}</div>
     <table class="p-t"><thead><tr><th style="width:9%">Qty</th><th>Description</th><th class="r" style="width:16%">Price each</th><th class="r" style="width:16%;white-space:nowrap">${amtHead(d)}</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="p-tot">
+    <div class="p-tot">${d.both ? d.secs.filter(x => x.lines.length).map(x => `<div><span>${x.title}${x.count ? ` (${x.count} pickups)` : ""}</span><span>${money(x.total)}</span></div>`).join("") + `<div class="grand"><span>Estimated total</span><span>${money(d.total)}</span></div>` : `
       <div><span>${d.count ? "Per pickup" : "Subtotal"}</span><span>${money(d.subtotal)}</span></div>
       ${d.count ? `<div><span>Pickups</span><span>&times; ${d.count}</span></div>` : ""}
       ${split ? `<div><span>Not per pickup</span><span>${money(d.onceTotal)}</span></div>` : ""}
-      <div class="grand"><span>${d.count ? "Estimated total for " + d.count + " pickups" : "Estimated total"}</span><span>${money(d.total)}</span></div>
+      <div class="grand"><span>${d.count ? "Estimated total for " + d.count + " pickups" : "Estimated total"}</span><span>${money(d.total)}</span></div>`}
     </div>
     <div class="p-foot">${brand().cert}<ul>${brand().perks.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>
       If you have any questions concerning this quotation, contact ${esc(d.rep)}, ${esc(d.email)}.
@@ -10291,17 +10345,18 @@ function renderMode(){
   $("priceDetails").hidden = c;
   $("fuelBox").hidden = !c;
   $("svcNeed").textContent = c ? "Purge" : "As needed";
-  $("lineShred").setAttribute("aria-pressed", line !== "mw");
+  $("lineShred").setAttribute("aria-pressed", line === "shred");
   $("lineMw").setAttribute("aria-pressed", line === "mw");
-  $("envRow").hidden = !isMW();
+  $("lineBoth").setAttribute("aria-pressed", line === "both");
+  $("envRow").hidden = !hasMW();
+  mwSchedUi();
   root.querySelectorAll("#fuelSeg button").forEach(b => b.setAttribute("aria-pressed", Number(b.dataset.fuel) === fuelPct));
 }
-function renderCustom(){
-  const box = $("citems"); box.innerHTML = "";
-  const L = locs[cur];
-  if(isMW() && isPurge(L)){
+function renderKind(box, L, kind, hint){
+  const mw = kind === "mw";
+  if(mw && isPurge(L)){
     const c = L.mwPurge;
-    $("customHint").textContent = "Pick the container size, then type the price and quantity for this purge.";
+    hint("Pick the container size, then type the price and quantity for this purge.");
     const d = document.createElement("div");
     d.className = "citem on";
     d.innerHTML = `<div class="field" style="margin:0"><label>Container size</label>
@@ -10320,7 +10375,7 @@ function renderCustom(){
     return;
   }
   if(isPurge(L)){
-    $("customHint").textContent = "Type the price and quantity for this purge.";
+    hint("Type the price and quantity for this purge.");
     PURGE_ITEMS.forEach(it => {
       const c = L.purge[it.key];
       const d = document.createElement("div");
@@ -10341,12 +10396,12 @@ function renderCustom(){
     });
     return;
   }
-  $("customHint").textContent = isMW() ? "Check the containers this customer needs. Prices fill in automatically, and you can change them." : "Check the items this customer needs, then type the price and quantity.";
-  const LIST = isMW() ? MW_ITEMS : CUSTOM_ITEMS, STORE = isMW() ? L.mw : L.custom;
+  hint(mw ? "Check the containers this customer needs. Prices fill in automatically, and you can change them." : "Check the items this customer needs, then type the price and quantity.");
+  const LIST = mw ? MW_ITEMS : CUSTOM_ITEMS, STORE = mw ? L.mw : L.custom;
   LIST.forEach(it => {
     const c = STORE[it.key];
     const d = document.createElement("div");
-    d.className = "citem" + (c.on ? " on" : "");
+    d.className = "citem" + (c.on ? " on" : ""); d.dataset.k = kind + ":" + it.key;
     const fields = it.split
       ? [["price","Initial price ($)","0.01"],["qty","Initial qty","1"],["addPrice","Additional price ($)","0.01"],["addQty","Additional qty","1"]]
       : [["price","Price " + it.unit + " ($)","0.01"],["qty",it.qtyLabel,"any"]];
@@ -10361,11 +10416,22 @@ function renderCustom(){
     const tot = d.querySelector(".tot");
     const upd = () => { tot.textContent = (it.split ? "Total for " + it.plural.toLowerCase() + ": " : "Line total: ") + money(customParts(it, c).reduce((s,pt)=>s+val(pt.price)*val(pt.qty),0)); };
     upd();
-    cb.onchange = () => { c.on = cb.checked; renderCustom(); renderPreview(); if(c.on){ const f = box.querySelectorAll(".citem")[LIST.indexOf(it)].querySelector("input[data-key=price]"); if(f) f.focus(); } };
+    cb.onchange = () => { c.on = cb.checked; renderCustom(); renderPreview(); if(c.on){ const f = $("citems").querySelector(`.citem[data-k="${kind}:${it.key}"] input[data-key=price]`); if(f) f.focus(); } };
     d.querySelectorAll("input[data-key]").forEach(inp => inp.oninput = () => { c[inp.dataset.key] = inp.value; upd(); renderPreview(); });
     box.appendChild(d);
   });
 }
+function renderCustom(){
+  const box = $("citems"); box.innerHTML = ""; const L = locs[cur];
+  if(!isBoth()){ renderKind(box, L, isMW() ? "mw" : "shred", t => { $("customHint").textContent = t; }); return; }
+  // both services: shredding first, then medical waste, each under its own heading
+  $("customHint").textContent = "Shredding and medical waste go on one quote, each in its own section with its own fees.";
+  for(const [kind, title] of [["shred", "Shredding"], ["mw", "Medical waste"]]){
+    const h = document.createElement("div"); h.className = "csec csec-" + kind; h.innerHTML = `<b>${title}</b><span></span>`; box.appendChild(h);
+    renderKind(box, L, kind, t => { h.querySelector("span").textContent = t; });
+  }
+}
+
 function setMode(m){ mode = m; renderMode(); renderCustom(); renderAll(); }
 
 function renderAll(){ renderTabs(); renderPrices(); renderPreview(); }
@@ -10379,7 +10445,9 @@ function renderExtras(){
     r.innerHTML = `<input type="number" min="0" placeholder="Qty" aria-label="Quantity" value="${esc(e.qty)}">
       <input placeholder="Description" aria-label="Description" value="${esc(e.desc)}">
       <input type="number" step="0.01" placeholder="Price" aria-label="Price each" value="${esc(e.price)}">
-      <button type="button" aria-label="Remove line">×</button>`;
+      <button type="button" aria-label="Remove line">×</button>${isBoth() ? `<select class="xsec" aria-label="Which service this line is for"><option value="shred">Shredding</option><option value="mw"${e.sec === "mw" ? " selected" : ""}>Medical waste</option></select>` : ""}`;
+    if(isBoth()) r.classList.add("both");
+    const sl = r.querySelector("select.xsec"); if(sl) sl.onchange = () => { e.sec = sl.value; renderPreview(); };
     const [q,dsc,p] = r.querySelectorAll("input");
     q.oninput = () => { e.qty = q.value; renderPreview(); };
     dsc.oninput = () => { e.desc = dsc.value; renderPreview(); };
@@ -10393,7 +10461,7 @@ function renderExtras(){
 function drawPage(doc, d){
   const B = brand();
   const G = B.color, M = 48, R = 564, W = R - M;
-  const FOOT_H = 118, FOOT_TOP = 792 - 40 - FOOT_H;
+  const FOOT_H = isBoth() ? 128 : 118, FOOT_TOP = 792 - 40 - FOOT_H;   // both services: a longer certificate note and six perks
   doc.setFont("helvetica","normal");
 
   if(isMW()){
@@ -10439,7 +10507,7 @@ function drawPage(doc, d){
   }
   y += 6;
 
-  const cols = {qty:M+6, desc:M+52, price:d.count ? M+360 : M+400, amt:R-6};   // room for the longer "Amount for N pickups" heading
+  const cols = {qty:M+6, desc:M+52, price:(d.secs || [d]).some(x => x.count) ? M+360 : M+400, amt:R-6};   // room for the longer "Amount for N pickups" heading
   const header = () => {
     doc.setFillColor(...G); doc.rect(M, y, W, 20, "F");
     doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(255);
@@ -10453,10 +10521,18 @@ function drawPage(doc, d){
   doc.setDrawColor(220); doc.setLineWidth(.5);
   const split = d.count && d.onceTotal > 0;
   const secRow = t => { if(y + 20 > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); } doc.setFont("helvetica","bold"); doc.text(t, cols.desc, y+14); doc.setFont("helvetica","normal"); y += 20; doc.line(M, y, R, y); };
-  const ordered = split ? [...d.lines.filter(l => !l.once), ...d.lines.filter(l => l.once)] : d.lines;
-  ordered.forEach((l, k) => {
-    if(split && k === 0 && !l.once) secRow("Each pickup");
-    if(split && l.once && (k === 0 || !ordered[k-1].once)) secRow("Total for all " + d.count + " pickups");
+  const svcRow = x => { if(y + 26 > 740){ doc.addPage(); y = 48; header(); }
+    const c = x.kind === "mw" ? BRANDS.mw.color : BRANDS.shred.color; doc.setTextColor(...c); doc.setFont("helvetica","bold"); doc.setFontSize(11);
+    doc.text(x.title, cols.qty, y+17); const tw = doc.getTextWidth(x.title); if(x.count){ doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(85); doc.text(money(x.subtotal) + " per pickup x " + x.count, cols.qty + tw + 10, y+17); }
+    y += 24; doc.setDrawColor(...c); doc.setLineWidth(1.5); doc.line(M, y, R, y); doc.setDrawColor(220); doc.setLineWidth(.5); doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.setTextColor(30); };
+  // each section in turn (just one unless the quote has both services), split by pickup like the screen
+  const ordered = []; (d.secs || []).forEach(x => { if(!x.lines.length) return; const sp = x.count && x.onceTotal > 0;
+    const ls = sp ? [...x.lines.filter(l => !l.once), ...x.lines.filter(l => l.once)] : x.lines;
+    ls.forEach((l, k) => ordered.push({l, x, sp, first: k === 0, firstOnce: sp && l.once && (k === 0 || !ls[k-1].once)})); });
+  ordered.forEach(({l, x, sp, first, firstOnce}) => {
+    if(d.both && first) svcRow(x);
+    if(sp && first && !l.once) secRow("Each pickup");
+    if(firstOnce) secRow("Total for all " + x.count + " pickups");
     const dl = doc.splitTextToSize(l.desc, 250);
     const h = Math.max(20, dl.length*12 + 8);
     if(y + h > 740){ doc.addPage(); y = 48; header(); doc.setDrawColor(220); doc.setLineWidth(.5); }
@@ -10466,15 +10542,16 @@ function drawPage(doc, d){
     y += h; doc.line(M, y, R, y);
   });
 
-  const totals = d.count ? [["Per pickup", money(d.subtotal)], ["Pickups", "x " + d.count]].concat(split ? [["Not per pickup", money(d.onceTotal)]] : []) : [["Subtotal", money(d.subtotal)]];
-  if(y + 60 > FOOT_TOP){ doc.addPage(); y = 48; }
+  const totals = d.both ? d.secs.filter(x => x.lines.length).map(x => [x.title + (x.count ? " (" + x.count + " pickups)" : ""), money(x.total)])
+    : d.count ? [["Per pickup", money(d.subtotal)], ["Pickups", "x " + d.count]].concat(split ? [["Not per pickup", money(d.onceTotal)]] : []) : [["Subtotal", money(d.subtotal)]];
+  if(y + 8 + totals.length * 15 + 8 + 22 > FOOT_TOP){ doc.addPage(); y = 48; }
   y += 8;
   const tx = R - 220;
   totals.forEach(t => { y += 15; doc.text(t[0], tx+6, y); doc.text(t[1], R-6, y, {align:"right"}); });
   y += 8;
   doc.setFillColor(...G); doc.rect(tx, y, 220, 22, "F");
   doc.setFont("helvetica","bold"); doc.setTextColor(255);
-  doc.text(d.count ? "Estimated total for " + d.count + " pickups" : "Estimated total", tx+6, y+15); doc.text(money(d.total), R-6, y+15, {align:"right"});
+  doc.text(!d.both && d.count ? "Estimated total for " + d.count + " pickups" : "Estimated total", tx+6, y+15); doc.text(money(d.total), R-6, y+15, {align:"right"});
   y += 22;
 
   if(y + 16 > FOOT_TOP){ doc.addPage(); }
@@ -10483,7 +10560,7 @@ function drawPage(doc, d){
   doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(50);
   const cl = doc.splitTextToSize(B.cert, W - 20); doc.text(cl, M+10, fy+16); fy += 16 + cl.length*10.5 + 4;
   B.perks.forEach((p,i) => { const cx = M + 10 + (i%2)*(W/2); const cy = fy + Math.floor(i/2)*12; doc.text("\u2022  " + p, cx, cy); });
-  fy += 28;
+  fy += Math.ceil(B.perks.length / 2) * 12 + 4;
   doc.text("If you have any questions concerning this quotation, contact " + d.rep + ", " + d.email + ".", M+10, fy);
   doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(...G);
   doc.text("Thank you for your business!", 306, fy + 18, {align:"center"});
@@ -10525,11 +10602,11 @@ async function onDownload(){
   }
   if(mode === "custom"){
     const missing = pt => val(pt.qty) > 0 && !(val(pt.price) > 0);
-    const bad = locs.findIndex(L => isMW()
-      ? (isPurge(L) ? mwPurgeParts(L.mwPurge).some(missing) : MW_ITEMS.some(it => L.mw[it.key].on && customParts(it, L.mw[it.key]).some(missing)))
-      : isPurge(L)
+    const mwBad = L => isPurge(L) ? mwPurgeParts(L.mwPurge).some(missing) : MW_ITEMS.some(it => L.mw[it.key].on && customParts(it, L.mw[it.key]).some(missing));
+    const shBad = L => isPurge(L)
       ? PURGE_ITEMS.some(it => { const c = L.purge[it.key]; return val(c.qty) > 0 && !(val(c.price) > 0); })
-      : CUSTOM_ITEMS.some(it => { const c = L.custom[it.key]; return c.on && customParts(it, c).some(pt => val(pt.qty) > 0 && !(val(pt.price) > 0)); }));
+      : CUSTOM_ITEMS.some(it => { const c = L.custom[it.key]; return c.on && customParts(it, c).some(pt => val(pt.qty) > 0 && !(val(pt.price) > 0)); });
+    const bad = locs.findIndex(L => isBoth() ? mwBad(L) || shBad(L) : isMW() ? mwBad(L) : shBad(L));
     if(bad >= 0){
       if(bad !== cur) switchTo(bad);
       st.className="status err";
@@ -10577,6 +10654,7 @@ function setService(rec){
   $("svcRec").setAttribute("aria-pressed", rec);
   $("svcNeed").setAttribute("aria-pressed", !rec);
   $("freqRow").hidden = !rec;
+  mwSchedUi();
   renderCustom();
   renderAll();
 }
@@ -10596,7 +10674,7 @@ function restoreState(st){
   Object.entries(st.fields || {}).forEach(([k,v]) => { if($(k)) $(k).value = v; });
   $("ccOn").checked = !!st.cc;
   mode = st.mode === "custom" ? "custom" : "state";
-  line = st.line === "mw" ? "mw" : "shred";
+  line = st.line === "mw" || st.line === "both" ? st.line : "shred";
   $("envOn").checked = st.env !== false;
   fuelPct = Number(st.fuelPct) || 0;
   validTouched = !!st.validTouched;
@@ -10624,7 +10702,7 @@ async function recordQuote(S, pages){
     customer: (S.cust.split("\n")[0] || "Customer").trim(),
     quoteDate: S.date || "",
     preparedBy: S.rep || "",
-    mode, line: isMW() ? "mw" : "shred",
+    mode, line: isBoth() ? "both" : isMW() ? "mw" : "shred",
     locations: pages.length,
     total: Math.round(pages.reduce((s,p)=>s+p.total,0)*100)/100,
     savedAt: Date.now(),
@@ -10657,7 +10735,7 @@ function renderHistory(){
     const saved = d.savedAt ? new Date(d.savedAt) : null;
     r.querySelector(".hrow-meta").textContent = [
       d.quoteDate ? "Quote date " + fmtDate(d.quoteDate) : "",
-      d.preparedBy, (d.mode === "custom" ? (d.line === "mw" ? "Custom · Medical waste" : "Custom · Shredding") : "State contract"),
+      d.preparedBy, (d.mode === "custom" ? (d.line === "mw" ? "Custom · Medical waste" : d.line === "both" ? "Custom · Shredding + medical waste" : "Custom · Shredding") : "State contract"),
       d.locations > 1 ? d.locations + " locations" : "",
       saved ? "saved " + saved.toLocaleDateString("en-US") : ""
     ].filter(Boolean).join(" · ");
@@ -10707,9 +10785,12 @@ function startHistory(){
 
   $("modeState").onclick = () => setMode("state");
   $("modeCustom").onclick = () => setMode("custom");
-  const setLine = l => { line = l; renderMode(); renderCustom(); renderAll(); };
+  const setLine = l => { line = l; renderMode(); renderCustom(); renderExtras(); renderAll(); };
   $("lineShred").onclick = () => setLine("shred");
   $("lineMw").onclick = () => setLine("mw");
+  $("lineBoth").onclick = () => setLine("both");
+  $("mwOwn").onchange = () => { locs[cur].mwOwn = $("mwOwn").checked; mwSchedUi(); renderPreview(); if(locs[cur].mwOwn) $("mwFreq").focus(); };
+  $("mwFreq").addEventListener("change", () => { $("mwFreqOtherBox").hidden = $("mwFreq").value !== "other"; });
   $("envOn").onchange = () => renderPreview();
   root.querySelectorAll("#fuelSeg button").forEach(b => b.onclick = () => { fuelPct = Number(b.dataset.fuel); renderMode(); renderPreview(); });
   $("svcRec").onclick = () => setService(true);
@@ -10740,7 +10821,7 @@ function startHistory(){
     loadCur(); renderAll();
   };
 
-  const fixed = new Set(["site","freq","freqOther","pickups","notes","qStop","qCon","q65","q95","qLbs","co","deal","qnum","qstatus","siteDiff"]);
+  const fixed = new Set(["site","freq","freqOther","pickups","mwFreq","mwFreqOther","mwPickups","notes","qStop","qCon","q65","q95","qLbs","co","deal","qnum","qstatus","siteDiff"]);
   root.querySelectorAll(".form input, .form textarea, .form select").forEach(el => el.addEventListener("input", () => {
     if(fixed.has(el.id)) saveCur();
     if(el.id === "site") renderTabs();
@@ -10879,7 +10960,7 @@ async function persist(status, S, pages){
   const items = pages.flatMap(p => p.lines.map(l => ({desc: (pages.length > 1 ? "Location " + p.pageNo + ": " : "") + l.desc, qty: l.qty, price: l.price, ...(l.once ? {once: true} : {})})));
   const total = Math.round(pages.reduce((s,p) => s + p.total, 0) * 100) / 100;
   const id = await api.saveQuote(ctx.quoteId, {companyId: coId, custName: coId ? "" : (S.cust || "").split("\n")[0].trim(), dealId: coId ? $("deal").value : "", number: $("qnum").value.trim(), status,
-    quoteDate: S.date, validUntil: S.valid, preparedBy: S.rep, items, total, serviceLine: isMW() ? "mw" : "shred", pricing: mode, locations: pages.length, state: snapshotState()});
+    quoteDate: S.date, validUntil: S.valid, preparedBy: S.rep, items, total, serviceLine: isBoth() ? "both" : isMW() ? "mw" : "shred", pricing: mode, locations: pages.length, state: snapshotState()});
   if(id){ ctx.quoteId = id; setEditing(id, coId ? api.cname(coId) : (S.cust || "").split("\n")[0].trim()); setTitle(); }
   return id;
 }
